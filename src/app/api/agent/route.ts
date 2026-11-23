@@ -18,6 +18,7 @@ import { parseNote } from '@/lib/agents/note-agent'
 import { parseBudget } from '@/lib/agents/budget-agent'
 import { parseSettlement } from '@/lib/agents/settle-agent'
 import { parseAssistantPlan } from '@/lib/agents/plan-agent'
+import { AI_RATE_RULES, consumeRateLimit } from '@/lib/rate-limit'
 import { matchPeople, matchPerson } from '@/lib/people-match'
 
 export const dynamic = 'force-dynamic'
@@ -75,6 +76,10 @@ export async function POST(req: Request) {
   const groq = makeGroqClient(apiKey)
 
   const db = createDb((env as { DB: D1Database }).DB)
+  const limit = await consumeRateLimit(db, `ai:agent:${session.user.id}`, AI_RATE_RULES.agent)
+  if (!limit.allowed) {
+    return NextResponse.json({ error: 'rate_limited', retry_after: limit.retryAfter }, { status: 429, headers: { 'retry-after': String(limit.retryAfter) } })
+  }
   const prefs = await loadUserPrefs(db, session.user.id)
   const nowIso = new Date().toISOString()
 
@@ -334,7 +339,7 @@ export async function POST(req: Request) {
       intent: null,
       confidence: 0,
       payload: null,
-      error: (err as Error).message,
+      error: 'agent_failed',
     }, { status: 502 })
   }
 }

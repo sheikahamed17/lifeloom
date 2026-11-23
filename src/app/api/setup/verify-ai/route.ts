@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
 import { makeGroqClient } from '@/lib/agents/llm-client'
 import { checkAi } from '@/lib/setup'
+import type { D1Database } from '@cloudflare/workers-types'
+import { createDb } from '@/lib/db'
+import { getSession } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,8 +12,15 @@ export const dynamic = 'force-dynamic'
 // new self-hoster never finishes setup believing AI capture/voice/query work
 // when the key is missing or invalid. Uses a models-list call (no completion
 // tokens). Always responds 200; the body carries the pass/fail + real error.
-export async function POST() {
+export async function POST(req: Request) {
   const { env } = getCloudflareContext()
+  // Open only while no account exists (the wizard runs before sign-in); after
+  // that, only the signed-in owner can make the server call Groq with its key.
+  const session = await getSession(req)
+  if (!session?.user) {
+    const owner = await createDb((env as { DB: D1Database }).DB).selectFrom('user').select('id').limit(1).executeTakeFirst().catch(() => null)
+    if (owner) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+  }
   const apiKey = (env as { GROQ_API_KEY?: string }).GROQ_API_KEY
   const result = await checkAi(apiKey ? () => makeGroqClient(apiKey).models.list() : null)
   return NextResponse.json(result)

@@ -97,6 +97,9 @@ vi.mock('@/lib/db', () => ({ createDb: () => fakeDb }))
 
 const { POST } = await import('@/app/api/receipt/route')
 
+// A real JPEG header: the route checks a file's first bytes, not just its declared type.
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01])
+
 describe('/api/receipt', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -107,7 +110,7 @@ describe('/api/receipt', () => {
     const { getSession } = await import('@/lib/auth')
     vi.mocked(getSession).mockResolvedValueOnce(null as never)
 
-    const blob = new Blob(['data'], { type: 'image/jpeg' })
+    const blob = new Blob([JPEG], { type: 'image/jpeg' })
     const fd = new FormData()
     fd.append('image', blob)
     const res = await POST(new Request('http://x/api/receipt', { method: 'POST', body: fd }))
@@ -139,7 +142,7 @@ describe('/api/receipt', () => {
   })
 
   it('streams uploading → parsing → payload on success', async () => {
-    const blob = new Blob(['jpeg'], { type: 'image/jpeg' })
+    const blob = new Blob([JPEG], { type: 'image/jpeg' })
     const fd = new FormData()
     fd.append('image', blob)
 
@@ -163,7 +166,7 @@ describe('/api/receipt', () => {
     categoryRows = [row('uuid-dup', '2026-01-01T00:00:00.000Z'), row('cat-user123-dining', '2026-06-01T00:00:00.000Z')]
     try {
       const fd = new FormData()
-      fd.append('image', new Blob(['jpeg'], { type: 'image/jpeg' }))
+      fd.append('image', new Blob([JPEG], { type: 'image/jpeg' }))
       const text = await (await POST(new Request('http://x/api/receipt', { method: 'POST', body: fd }))).text()
       expect(text).toContain('"category_id":"cat-user123-dining"')
       // …and the AI is offered each name once
@@ -173,11 +176,18 @@ describe('/api/receipt', () => {
     }
   })
 
+  it('refuses a file whose bytes are not an image, whatever type it claims (415)', async () => {
+    const fd = new FormData()
+    fd.append('image', new Blob(['<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'], { type: 'image/jpeg' }))
+    const res = await POST(new Request('http://x/api/receipt', { method: 'POST', body: fd }))
+    expect(res.status).toBe(415)
+  })
+
   it('includes receipt_key in error event when vision fails', async () => {
     const { parseReceiptImage } = await import('@/lib/agents/receipt-agent')
     vi.mocked(parseReceiptImage).mockRejectedValueOnce(new Error('vision failed'))
 
-    const blob = new Blob(['x'], { type: 'image/jpeg' })
+    const blob = new Blob([JPEG], { type: 'image/jpeg' })
     const fd = new FormData()
     fd.append('image', blob)
 
@@ -186,12 +196,13 @@ describe('/api/receipt', () => {
 
     const text = await res.text()
     expect(text).toContain('error')
-    expect(text).toContain('vision failed')
+    expect(text).not.toContain('vision failed')   // internals stay in the server log
+    expect(text).toContain('Couldn’t read that receipt')
     expect(text).toContain('receipt_key')
   })
 
   it('stores the image in R2 before parsing', async () => {
-    const blob = new Blob(['data'], { type: 'image/jpeg' })
+    const blob = new Blob([JPEG], { type: 'image/jpeg' })
     const fd = new FormData()
     fd.append('image', blob)
 
@@ -207,7 +218,7 @@ describe('/api/receipt', () => {
   })
 
   it('adds receipt_key to the payload', async () => {
-    const blob = new Blob(['x'], { type: 'image/jpeg' })
+    const blob = new Blob([JPEG], { type: 'image/jpeg' })
     const fd = new FormData()
     fd.append('image', blob)
 

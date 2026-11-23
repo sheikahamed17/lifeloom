@@ -205,7 +205,8 @@ describe('/api/voice (SSE)', () => {
     const events = await consumeSSE(res)
     const errEvent = events.find(e => e.step === 'error') as { message: string } | undefined
     expect(errEvent).toBeDefined()
-    expect(errEvent!.message).toMatch(/whisper/i)
+    expect(errEvent!.message).toMatch(/Couldn’t process that recording/)
+    expect(errEvent!.message).not.toMatch(/whisper/i)   // internals stay in the server log
   })
 
   it('transcribe-only mode: emits transcribing + transcript and then closes (no parsing, no payload)', async () => {

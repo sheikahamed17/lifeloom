@@ -10,6 +10,10 @@ import { makeGroqClient } from '@/lib/agents/llm-client'
 import { groqWhisper } from '@/lib/agents/whisper'
 import { routeIntent } from '@/lib/agents/router'
 import { parseAssistantPlan } from '@/lib/agents/plan-agent'
+import { AI_RATE_RULES, consumeRateLimit } from '@/lib/rate-limit'
+
+// Far above a capture's few seconds of audio, well under Whisper's 25 MB limit.
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024
 import { parseMoneyEntry } from '@/lib/agents/money-agent'
 import { parseTaskEntry } from '@/lib/agents/task-agent'
 import { parseLearning } from '@/lib/agents/learning-agent'
@@ -48,6 +52,7 @@ export async function POST(req: Request) {
   if (!formData) return NextResponse.json({ error: 'expected multipart/form-data' }, { status: 400 })
   const audio = formData.get('audio')
   if (!(audio instanceof Blob)) return NextResponse.json({ error: 'audio blob missing' }, { status: 400 })
+  if (audio.size > MAX_AUDIO_BYTES) return NextResponse.json({ error: 'audio too large' }, { status: 413 })
   // Preserve the client's extension (voice.mp4 on iOS, voice.webm on desktop) so
   // Whisper detects the container from the name; don't force everything to .webm.
   const audioFilename = audio instanceof File && audio.name ? audio.name : 'voice.webm'
@@ -59,6 +64,10 @@ export async function POST(req: Request) {
 
   const d1 = (env as { DB: D1Database }).DB
   const db = createDb(d1)
+  const limit = await consumeRateLimit(db, `ai:voice:${userId}`, AI_RATE_RULES.voice)
+  if (!limit.allowed) {
+    return NextResponse.json({ error: 'rate_limited', retry_after: limit.retryAfter }, { status: 429, headers: { 'retry-after': String(limit.retryAfter) } })
+  }
   const prefs = await loadUserPrefs(db, userId)
 
   // Fetch categories (needed for log_money path; harmless on log_task path)
@@ -238,7 +247,9 @@ export async function POST(req: Request) {
           send({ step: 'payload', intent: router.intent, transcript, payload: null })
         }
       } catch (err) {
-        send({ step: 'error', message: (err as Error).message })
+        // The cause stays in the server log; the client shows a plain message.
+        console.error('/api/voice', err)
+        send({ step: 'error', message: 'Couldn’t process that recording. Try again.' })
       } finally {
         controller.close()
       }

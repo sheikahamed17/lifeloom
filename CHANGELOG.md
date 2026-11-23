@@ -19,6 +19,12 @@ Each release is also published with notes on
 - **Yen amounts on the capture and edit card.** JPY has no minor unit, but the card treated every currency as having two decimals: a ¥1,500 entry showed as ¥15, and typing 1500 saved ¥150,000. The amount, split parts, shared-with amounts, "your share", "remaining" and the confirm button now all read and write whole yen. Amount text goes through new `amountText` / `parseAmountFor` / `formatMajor` helpers in `src/lib/currency.ts`, which "I paid this for someone" and "Record a payment" now share.
 - **Yen amounts in Settings and in answers.** Adding or editing an account's opening balance, a goal's target or saved amount, or a transfer now reads typed yen as whole yen (it used to multiply by 100, so editing a ¥1,500 balance and saving it again made it ¥150,000). The answer cards for questions about your money show yen entries at their real amount instead of a hundredth of it.
 
+### Security
+- **Rate limits that hold across Workers (security audit, 23 Nov 2026).** Sign-in attempts (3 per 10 seconds per IP) and other auth calls are now counted in D1 (migration `0032`, `src/lib/rate-limit.ts`), not per Worker isolate; session checks skip it so page loads stay fast. The paid AI endpoints have a per-user limit too: 30 captures and 20 recordings a minute, 10 insight generations an hour, answered with `429` and `Retry-After`. The counter fails open on a database error, so it can never lock the owner out.
+- **`/api/setup/verify-ai` is closed after setup.** It answers anyone only while no account exists (the first-run wizard runs before sign-in), and after that only the signed-in owner, so nobody else can make the server call Groq with your key.
+- **Uploads checked by their contents.** A receipt must really be a JPEG, PNG, WebP or HEIC by its first bytes, whatever type it claims, and is stored and served as what it really is. Voice recordings over 10 MB are refused before they reach Whisper.
+- **No internals in error replies.** The AI, voice and receipt routes answer failures with a plain message and keep the details in the server log. The push-subscription upsert now only updates the same user's row.
+
 ## [1.5.0] — 2026-11-20
 
 Shared expenses now follow the money where it actually moves: your bank

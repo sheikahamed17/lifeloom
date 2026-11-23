@@ -53,3 +53,12 @@ describe('dedup ids', () => {
     expect((await smsOpId('u1', 'hello')).startsWith('smsop-')).toBe(true)
   })
 })
+
+describe('smsToMoneyPayload currency', () => {
+  it('uppercases the parsed code and keeps a foreign one', async () => {
+    const { smsToMoneyPayload } = await import('@/lib/sms-ingest')
+    const base = { is_transaction: true, amount: 100, direction: 'out' as const, merchant: null }
+    expect(smsToMoneyPayload({ ...base, currency: 'inr' }, 'INR', '2026-11-23T00:00:00.000Z', 'x')?.currency).toBe('INR')
+    expect(smsToMoneyPayload({ ...base, currency: 'THB' }, 'INR', '2026-11-23T00:00:00.000Z', 'x')?.currency).toBe('THB')
+  })
+})

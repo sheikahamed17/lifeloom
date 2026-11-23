@@ -19,7 +19,7 @@ const db: any = {
     const b: any = {
       values: (r: Record<string, unknown>) => { b.row = r; return b },
       onConflict: (fn: (oc: any) => void) => {
-        const oc: any = { column: () => oc, doUpdateSet: (u: Record<string, unknown>) => { b.updates = u; return oc } }
+        const oc: any = { column: () => oc, doUpdateSet: (u: Record<string, unknown>) => { b.updates = u; return oc }, where: () => oc }
         fn(oc)
         return b
       },

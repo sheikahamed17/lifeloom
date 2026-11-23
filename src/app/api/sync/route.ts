@@ -7,6 +7,13 @@ import { createDb } from '@/lib/db'
 import { OpSchema, type Op } from '@/types/ops'
 import { filterNewOps, orderOpsAfter } from '@/lib/sync-server'
 import { materializeRow } from '@/lib/materialize'
+import { validateOpPayload } from '@/lib/op-validate'
+
+// Ops handled per request. A bigger backlog is processed in turns: only handled
+// ops are acknowledged, and the client re-sends the rest next time (it marks an
+// op synced only when acknowledged), so even an older app version that sends its
+// whole backlog converges instead of overrunning Worker/D1 limits.
+export const MAX_OPS_PER_SYNC = 200
 
 const RequestSchema = z.object({
   device_id: z.string().min(1),
@@ -31,14 +38,28 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
   }
-  const { last_synced_hlc, new_ops } = parsed.data
+  const { last_synced_hlc } = parsed.data
 
   // Authorization: every op must claim this user
-  for (const op of new_ops) {
+  for (const op of parsed.data.new_ops) {
     if (op.user_id !== userId) {
       return NextResponse.json({ error: 'op.user_id mismatch' }, { status: 403 })
     }
   }
+
+  // This turn's share of the backlog; the rest stays pending on the client.
+  const batch = parsed.data.new_ops.slice(0, MAX_OPS_PER_SYNC)
+  // An op whose payload can't be right (amount "abc", currency "XYZ", a date that
+  // isn't one) is never stored, so it can't spread to other devices. It IS
+  // acknowledged, or the client would re-send it forever and sync would wedge.
+  const rejected: Array<{ id: string; reason: string }> = []
+  const new_ops = batch.filter(op => {
+    const reason = validateOpPayload(op)
+    if (!reason) return true
+    rejected.push({ id: op.id, reason })
+    console.warn('[sync] rejected op', op.id, op.entity_kind, reason)
+    return false
+  })
 
   try {
   const { env } = getCloudflareContext()
@@ -107,7 +128,8 @@ export async function POST(req: Request) {
   return NextResponse.json({
     server_hlc: serverHlc,
     new_ops_from_server: opsForClient,
-    applied_ack: new_ops.map(o => o.id),
+    applied_ack: batch.map(o => o.id),
+    rejected,
   })
   } catch (err) {
     // op_log is the source of truth and is written before this point per op; a

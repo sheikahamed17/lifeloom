@@ -212,9 +212,27 @@ async function writeLastSyncedHlc(hlc: string) {
   await db.sync_meta.put({ key: 'last_synced_hlc', value: hlc })
 }
 
-export async function pushPullOnce(_input: { userId: string }): Promise<{ applied: number; received: number }> {
+// Ops sent per request (the server handles at most 200 per request too). A
+// bigger backlog goes over in turns, up to SYNC_MAX_ROUNDS per call.
+const SYNC_BATCH = 200
+const SYNC_MAX_ROUNDS = 10
+
+export async function pushPullOnce(input: { userId: string }): Promise<{ applied: number; received: number }> {
+  let applied = 0
+  let received = 0
+  for (let round = 0; round < SYNC_MAX_ROUNDS; round++) {
+    const r = await pushPullRound(input)
+    applied += r.applied
+    received += r.received
+    if (!r.more) break
+  }
+  return { applied, received }
+}
+
+async function pushPullRound(_input: { userId: string }): Promise<{ applied: number; received: number; more: boolean }> {
   const deviceId = await getDeviceId()
-  const pending = await getPendingOps()
+  const allPending = await getPendingOps()
+  const pending = allPending.slice(0, SYNC_BATCH)
   const lastSyncedHlc = await readLastSyncedHlc()
 
   const res = await fetch('/api/sync', {
@@ -245,5 +263,7 @@ export async function pushPullOnce(_input: { userId: string }): Promise<{ applie
   await markSynced(body.applied_ack)
   await writeLastSyncedHlc(body.server_hlc)
 
-  return { applied: body.applied_ack.length, received: body.new_ops_from_server.length }
+  // Another round only if this one made progress and more is waiting.
+  const more = allPending.length > pending.length && body.applied_ack.length > 0
+  return { applied: body.applied_ack.length, received: body.new_ops_from_server.length, more }
 }

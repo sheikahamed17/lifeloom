@@ -19,6 +19,11 @@ Each release is also published with notes on
 - **Yen amounts on the capture and edit card.** JPY has no minor unit, but the card treated every currency as having two decimals: a ¥1,500 entry showed as ¥15, and typing 1500 saved ¥150,000. The amount, split parts, shared-with amounts, "your share", "remaining" and the confirm button now all read and write whole yen. Amount text goes through new `amountText` / `parseAmountFor` / `formatMajor` helpers in `src/lib/currency.ts`, which "I paid this for someone" and "Record a payment" now share.
 - **Yen amounts in Settings and in answers.** Adding or editing an account's opening balance, a goal's target or saved amount, or a transfer now reads typed yen as whole yen (it used to multiply by 100, so editing a ¥1,500 balance and saving it again made it ¥150,000). The answer cards for questions about your money show yen entries at their real amount instead of a hundredth of it.
 
+### Security
+- **Sync checks what it stores (security audit, 23 Nov 2026).** `/api/sync` now refuses impossible values before they reach the op log every device syncs from: money amounts that aren't whole, safe, non-negative numbers, unknown currencies or directions, dates that aren't dates, tags that aren't text, payloads over 64 KB (`src/lib/op-validate.ts`). A refused op is acknowledged, so a client never gets stuck re-sending it. Text lengths are left to the app, so a real edit is never dropped.
+- **Big backlogs sync in turns.** The server handles at most 200 ops per request and acknowledges only those; the client sends 200 at a time and keeps going. An older app version that sends everything still catches up, instead of one huge request running past Worker and D1 limits.
+- **The server copy can't be overwritten across users.** The projection upsert now only updates a row owned by the same user, so an op that reuses another user's entity id is a no-op (`src/lib/materialize.ts`). Not reachable on a single-owner instance today; it closes the gap before it could matter.
+
 ## [1.5.0] — 2026-11-20
 
 Shared expenses now follow the money where it actually moves: your bank

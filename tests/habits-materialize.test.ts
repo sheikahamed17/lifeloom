@@ -38,6 +38,7 @@ describe('habit + habit_log materializeRow (server-side)', () => {
               oc._updates = updates
               return oc
             },
+            where: () => oc,   // single-user mock: the owner guard always matches
           }
           fn(oc)
           return b

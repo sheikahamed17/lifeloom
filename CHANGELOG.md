@@ -20,7 +20,7 @@ Each release is also published with notes on
 - **Yen amounts in Settings and in answers.** Adding or editing an account's opening balance, a goal's target or saved amount, or a transfer now reads typed yen as whole yen (it used to multiply by 100, so editing a ¥1,500 balance and saving it again made it ¥150,000). The answer cards for questions about your money show yen entries at their real amount instead of a hundredth of it.
 
 ### Security
-- **Security headers on every response (security audit, 23 Nov 2026).** The app can no longer be framed by another site (`X-Frame-Options: DENY` and CSP `frame-ancestors 'none'`). Also: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, HSTS, a `Permissions-Policy` that allows only the microphone and camera the app uses, `Cross-Origin-Opener-Policy: same-origin`, and no more `X-Powered-By`. A full script/style CSP runs in report-only mode first, so it can be enforced once production shows no violations.
+- **Security headers on every response (security audit, 23 Nov 2026).** The app can no longer be framed by another site (`X-Frame-Options: DENY` and CSP `frame-ancestors 'none'`). Also: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, HSTS (this host only), a `Permissions-Policy` that allows only the microphone and camera the app uses, `Cross-Origin-Opener-Policy: same-origin`, and no more `X-Powered-By`. A full script/style CSP runs in report-only mode first, so it can be enforced once production shows no violations.
 
 ## [1.5.0] — 2026-11-20
 

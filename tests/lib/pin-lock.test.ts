@@ -42,7 +42,8 @@ describe('pin-lock', () => {
     }), { numRuns: 25 })
     // 25 fast-check runs × two 210k-iteration PBKDF2 derivations each is
     // CPU-heavy; raise the 5s vitest default so it doesn't flake under load.
-  }, 30000)
+    // 120s: 30s still timed out when the whole suite runs in parallel (23 Nov 2026).
+  }, 120000)
 
   it('shouldRelock: locked when never active, or when idle beyond the timeout', () => {
     expect(shouldRelock(null, 1000)).toBe(true)

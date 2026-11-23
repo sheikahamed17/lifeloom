@@ -9,6 +9,20 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-11-24
+
+**One sentence can now do several things.** Ask Lifeloom to "file all the
+Swiggy orders in Needs you under Food and show my food budget", and the AI
+writes a short plan. Your device runs it over your own data, previews every
+change, and writes nothing until you tap **Do it**; one Undo puts the whole
+batch back, and the AI never sees your entries or amounts. Yen is now handled
+as whole yen everywhere you type or read an amount. This release also carries
+the fixes from a security audit of the app: sync refuses impossible values and
+works through big backlogs in turns, security headers stop other sites
+framing the app, sign-in and the AI endpoints are rate limited in D1, and
+uploads are checked by their contents. Migration `0032` is applied
+automatically on deploy.
+
 ### Added
 - **Several things in one sentence.** Ask for more than one thing at once, or for a change to many entries ("file all the Swiggy orders in Needs you under Food and show my food budget", "everything from Uber last month is Transport, tag it work"). The AI writes a short plan from a fixed set of steps (find, total, breakdown, budget, file under a category, move to an account, tag, reply), and your device runs it over your local data.
   - **Nothing changes without your say-so.** Every change is previewed first ("File 6 entries under Food · SWIGGY ×4, ZOMATO ×2 · ₹2,340"), is written only when you tap **Do it**, and one Undo puts the whole batch back.
@@ -18,6 +32,9 @@ Each release is also published with notes on
 ### Fixed
 - **Yen amounts on the capture and edit card.** JPY has no minor unit, but the card treated every currency as having two decimals: a ¥1,500 entry showed as ¥15, and typing 1500 saved ¥150,000. The amount, split parts, shared-with amounts, "your share", "remaining" and the confirm button now all read and write whole yen. Amount text goes through new `amountText` / `parseAmountFor` / `formatMajor` helpers in `src/lib/currency.ts`, which "I paid this for someone" and "Record a payment" now share.
 - **Yen amounts in Settings and in answers.** Adding or editing an account's opening balance, a goal's target or saved amount, or a transfer now reads typed yen as whole yen (it used to multiply by 100, so editing a ¥1,500 balance and saving it again made it ¥150,000). The answer cards for questions about your money show yen entries at their real amount instead of a hundredth of it.
+
+### Changed
+- **Dependencies.** Wrangler 4.165, Serwist 9.5.15, Better Auth 1.7.27, OpenNext for Cloudflare 1.20.18, Lucide 1.77, jose, tailwind-merge, fast-check and the Workers types, all minor or patch updates.
 
 ### Security
 - **Sync checks what it stores (security audit, 23 Nov 2026).** `/api/sync` now refuses impossible values before they reach the op log every device syncs from: money amounts that aren't whole, safe, non-negative numbers, currencies that aren't a 3-letter code, unknown directions, dates that aren't dates, tags that aren't text, payloads over 512 KB (`src/lib/op-validate.ts`). A refused op is acknowledged, so a client never gets stuck re-sending it, and the device keeps the last 50 refusals with their reasons (`sync_meta.rejected_ops`). Text lengths are left to the app, so a real edit is never dropped.
@@ -181,7 +198,8 @@ See the [v1.1.0 release notes](https://github.com/sheikahamed17/lifeloom/release
 First stable release — the clean starting line.
 See the [v1.0.0 release notes](https://github.com/sheikahamed17/lifeloom/releases/tag/v1.0.0).
 
-[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.5.0...main
+[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.0...main
+[1.6.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/sheikahamed17/lifeloom/releases/tag/v1.4.0
 [1.3.0]: https://github.com/sheikahamed17/lifeloom/releases/tag/v1.3.0

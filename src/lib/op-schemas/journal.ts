@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 // A daily journal entry: free-text body + an optional mood (an emoji or short
 // key). occurred_at is the day it's for; source is how it was captured.

@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const WidgetPayloadSchema = z.object({
   type: z.string().nullable(),

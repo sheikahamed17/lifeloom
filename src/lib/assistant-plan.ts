@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 import type { BudgetRow, MoneyEntryRow } from '@/lib/dexie'
 import { isRepayment, withYourShare, type ShareLike } from '@/lib/shares'
 import { reviewQueue } from '@/lib/review-queue'

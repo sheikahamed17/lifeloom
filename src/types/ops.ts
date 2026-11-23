@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const ENTITY_KINDS = ['widget', 'money', 'recurring', 'task', 'project', 'learning', 'note', 'category', 'budget', 'account', 'goal', 'transfer', 'insight', 'habit', 'habit_log', 'journal', 'person', 'expense_share'] as const
 export const OP_TYPES = ['create', 'update', 'delete'] as const

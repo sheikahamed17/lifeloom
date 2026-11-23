@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
 
 export const BudgetAgentResponseSchema = z.object({

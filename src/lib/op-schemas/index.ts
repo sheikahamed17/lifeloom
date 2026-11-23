@@ -1,4 +1,4 @@
-import type { z } from 'zod'
+import type { z } from '@/lib/z'
 import { MoneyPayloadSchema } from './money'
 import { RecurringPayloadSchema } from './recurring'
 import { CategoryPayloadSchema } from './category'

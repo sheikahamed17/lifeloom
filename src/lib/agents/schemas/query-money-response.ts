@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const QueryMoneyResponseSchema = z.object({
   direction: z.enum(['out', 'in']).default('out'),

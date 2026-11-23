@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { z } from 'zod'
+import { z } from '@/lib/z'
 import { getPayloadSchemaForKind } from '@/lib/op-schemas'
 import { InsightPayloadObject } from '@/lib/op-schemas/insight'
 import { RecurringPayloadObject } from '@/lib/op-schemas/recurring'

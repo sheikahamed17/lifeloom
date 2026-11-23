@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const QueryTaskResponseSchema = z.object({
   status: z.enum(['open', 'overdue', 'done', 'all']).default('open'),

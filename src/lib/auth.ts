@@ -7,6 +7,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare'
 import { z } from 'zod'
 import { createDb } from '@/lib/db'
 import { sendMagicLinkEmail } from '@/lib/email'
+import { consumeRateLimit } from '@/lib/rate-limit'
 import { isDemoMode, DEMO_USER } from '@/lib/demo'
 import type { D1Database } from '@cloudflare/workers-types'
 
@@ -123,6 +124,18 @@ function buildAuth() {
         createdAt: 'created_at',
         updatedAt: 'updated_at',
       },
+    },
+    // Rate limits live in D1 (migration 0032) so every Worker isolate shares one
+    // count; the default memory store counted per isolate. Better Auth's rules
+    // stay: the magic-link plugin's 5 requests per 60 s per IP for sending and
+    // for verifying a link, 3 per 10 s for other sign-in paths, 100 per 10 s
+    // elsewhere. /get-session runs on every page load and isn't a guessing
+    // target, so it skips the D1 write. The store fails open on a D1 error
+    // (src/lib/rate-limit.ts). Enabled explicitly rather than via NODE_ENV.
+    rateLimit: {
+      enabled: true,
+      customStorage: { consume: (key, rule) => consumeRateLimit(db, key, rule) },
+      customRules: { '/get-session': false },
     },
     session: {
       expiresIn: 60 * 60 * 24 * 365, // 1 year — durable across daily PWA opens

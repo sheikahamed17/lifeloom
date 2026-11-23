@@ -6,6 +6,8 @@ import { createDb } from '@/lib/db'
 import { captureCategories } from '@/lib/capture-categories'
 import { makeGroqClient } from '@/lib/agents/llm-client'
 import { parseReceiptImage } from '@/lib/agents/receipt-agent'
+import { sniffImageType } from '@/lib/image-sniff'
+import { AI_RATE_RULES, consumeRateLimit } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,6 +59,10 @@ export async function POST(req: Request) {
 
   if (image.size > MAX_SIZE) return NextResponse.json({ error: 'image too large' }, { status: 413 })
   if (!ALLOWED_TYPES.has(image.type)) return NextResponse.json({ error: 'unsupported content type' }, { status: 415 })
+  // The declared type is only a claim: check the file's own first bytes, and
+  // store/serve it as what it really is.
+  const sniffed = sniffImageType(new Uint8Array(await image.slice(0, 16).arrayBuffer()))
+  if (!sniffed) return NextResponse.json({ error: 'unsupported content type' }, { status: 415 })
 
   const { env } = getCloudflareContext()
   const cfEnv = env as { DB: D1Database; RECEIPTS: R2Bucket; GROQ_API_KEY?: string }
@@ -64,6 +70,10 @@ export async function POST(req: Request) {
   const groq = makeGroqClient(cfEnv.GROQ_API_KEY)
 
   const db = createDb(cfEnv.DB)
+  const limit = await consumeRateLimit(db, `ai:receipt:${userId}`, AI_RATE_RULES.receipt)
+  if (!limit.allowed) {
+    return NextResponse.json({ error: 'rate_limited', retry_after: limit.retryAfter }, { status: 429, headers: { 'retry-after': String(limit.retryAfter) } })
+  }
   const prefs = await loadUserPrefs(db, userId)
 
   // Fetch categories
@@ -88,11 +98,11 @@ export async function POST(req: Request) {
         send({ step: 'uploading' })
 
         // R2 put FIRST
-        const ext = extensionForMime(image.type)
+        const ext = extensionForMime(sniffed)
         receiptKey = `${userId}/${crypto.randomUUID()}.${ext}`
         const buffer = await image.arrayBuffer()
         await cfEnv.RECEIPTS.put(receiptKey, buffer, {
-          httpMetadata: { contentType: image.type },
+          httpMetadata: { contentType: sniffed },
         })
 
         send({ step: 'parsing' })
@@ -103,7 +113,7 @@ export async function POST(req: Request) {
         const visionResult = await parseReceiptImage({
           client: groq,
           imageBase64: base64String,
-          mime: image.type,
+          mime: sniffed,
           categories: cats.map(c => ({ name: c.name, kind: c.kind as 'spend' | 'income' })),
           nowIso: new Date().toISOString(),
           userTz: prefs.tz,
@@ -130,9 +140,10 @@ export async function POST(req: Request) {
           },
         })
       } catch (err) {
+        console.error('/api/receipt', err)
         send({
           step: 'error',
-          message: (err as Error).message,
+          message: 'Couldn’t read that receipt. Try again, or add it by hand.',
           ...(receiptKey && { receipt_key: receiptKey }),
         })
       } finally {

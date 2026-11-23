@@ -74,16 +74,19 @@ describe('/api/push/subscribe', () => {
 
   it('POST upserts subscription by endpoint', async () => {
     const inserted: any[] = []
+    const guards: unknown[][] = []
     fakeDb.insertInto.mockReturnValue({
       values: (vals: any) => ({
         onConflict: (cb: (oc: any) => any) => {
-          const oc = {
+          const oc: any = {
             column: () => ({
               doUpdateSet: (updates: any) => {
                 inserted.push({ vals, updates })
                 return oc
               },
             }),
+            // the owner guard: an endpoint conflict only updates this user's row
+            where: (col: string, _op: string, val: unknown) => { guards.push([col, val]); return oc },
           }
           cb(oc)
           return { execute: async () => {} }
@@ -106,6 +109,7 @@ describe('/api/push/subscribe', () => {
     const data = await res.json() as { ok: boolean }
     expect(data.ok).toBe(true)
     expect(inserted.length).toBe(1)
+    expect(guards).toEqual([['user_id', expect.any(String)]])   // never another user's subscription
   })
 
   it('DELETE rejects without session', async () => {

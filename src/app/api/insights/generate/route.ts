@@ -8,6 +8,7 @@ import { makeGroqClient } from '@/lib/agents/llm-client'
 import { currentWeekBounds } from '@/lib/digest-window'
 import { generateInsight } from '@/lib/insight-generate'
 import { parseFxOverrides } from '@/lib/fx'
+import { AI_RATE_RULES, consumeRateLimit } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,6 +25,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'disabled_in_demo', message: 'Insights are pre-generated in the demo.' }, { status: 200 })
   }
   const db = createDb(cfEnv.DB)
+  const limit = await consumeRateLimit(db, `ai:insights:${userId}`, AI_RATE_RULES.insights)
+  if (!limit.allowed) {
+    return NextResponse.json({ error: 'rate_limited', retry_after: limit.retryAfter }, { status: 429, headers: { 'retry-after': String(limit.retryAfter) } })
+  }
   const groq = cfEnv.GROQ_API_KEY ? makeGroqClient(cfEnv.GROQ_API_KEY) : null
 
   const prefs = await db.selectFrom('user_prefs').where('user_id', '=', userId).selectAll().executeTakeFirst()

@@ -210,6 +210,13 @@ export interface JournalEntryTable {
   updated_at: string
 }
 
+/** Rate-limit counters (migration 0032; see src/lib/rate-limit.ts). */
+export interface RateLimitsTable {
+  key: string
+  count: number
+  window_start: number
+}
+
 export interface PeopleTable {
   id: string
   user_id: string
@@ -408,6 +415,7 @@ export interface DB {
   habit_logs: HabitLogsTable
   projects: ProjectTable
   people: PeopleTable
+  rate_limits: RateLimitsTable
   expense_shares: ExpenseSharesTable
   fx_rates: FxRateTable
   insights: InsightTable

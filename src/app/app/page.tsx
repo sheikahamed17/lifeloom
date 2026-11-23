@@ -120,7 +120,7 @@ function AppPageInner() {
   // Phone only: voice, receipt, "by hand" and help sit behind the + in the capture field.
   const [toolsOpen, setToolsOpen] = useState(false)
   // Unplaced input is never wiped silently (critique P0): the text stays and this explains.
-  const [captureNotice, setCaptureNotice] = useState<null | 'unplaced' | 'unreachable'>(null)
+  const [captureNotice, setCaptureNotice] = useState<null | 'unplaced' | 'unreachable' | 'rate_limited'>(null)
   const undo = useUndo()
   const captureInputRef = useRef<HTMLInputElement>(null)
   // Phone: while the capture field is focused the keyboard is up. The dock would ride up with it and
@@ -393,6 +393,7 @@ function AppPageInner() {
           supports: ['assistant_plan'],
         }),
       })
+      if (res.status === 429) { setCaptureNotice('rate_limited'); return }
       if (!res.ok) throw new Error(`/api/agent ${res.status}`)
       const data = await res.json() as { intent: string; payload: ChipDraft | QueryPlan | SettleSharePayload | null }
 
@@ -1015,7 +1016,9 @@ function AppPageInner() {
               {captureNotice && !draft && (
                 <Alert className="flex flex-col gap-3 rounded-2xl border-0 bg-card p-4 sm:flex-row sm:items-center lg:flex-col lg:items-stretch">
                   <AlertDescription className="flex-1 text-foreground">
-                    {captureNotice === 'unplaced' ? 'I couldn’t tell what that is.' : 'Couldn’t reach the AI just now.'}{' '}
+                    {captureNotice === 'unplaced' ? 'I couldn’t tell what that is.'
+                      : captureNotice === 'rate_limited' ? 'That’s a lot of captures in a minute. Wait a moment, or add this one by hand.'
+                      : 'Couldn’t reach the AI just now.'}{' '}
                     <span className="text-muted-foreground">Try “spent 80 on chai”, “remind me to call mom at 6” or “note: the wifi password is on the router”.</span>
                   </AlertDescription>
                   <div className="flex gap-2">

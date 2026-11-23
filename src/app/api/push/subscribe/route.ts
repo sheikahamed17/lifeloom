@@ -62,7 +62,7 @@ export async function POST(req: Request) {
         p256dh: keys.p256dh,
         auth: keys.auth,
         failed_count: 0,
-      }))
+      }).where('user_id', '=', session.user.id))   // never another user's subscription
       .execute()
 
     return NextResponse.json({ ok: true }, { status: 201 })

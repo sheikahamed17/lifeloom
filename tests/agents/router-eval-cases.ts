@@ -204,4 +204,17 @@ export const ROUTER_EVAL_CASES: EvalCase[] = [
   // ── negatives: paying someone is the user's own spend ───────
   { utterance: 'paid Arun 500 for lunch', expected: 'log_money', note: 'the user pays Arun → spend, not a repayment' },
   { utterance: 'gave Priya 2000 for the gift', expected: 'log_money', note: 'user gives money → spend, not settle_share' },
+  // ── assistant_plan: several things at once, or changing many entries ──
+  { utterance: 'file all the swiggy orders under food and show my food budget', expected: 'assistant_plan' },
+  { utterance: 'everything from uber last month is transport', expected: 'assistant_plan' },
+  { utterance: 'tag all my zomato orders this month as work', expected: 'assistant_plan' },
+  { utterance: 'put the needs you imports from amazon under shopping', expected: 'assistant_plan' },
+  { utterance: 'move every rapido ride to my hdfc card', expected: 'assistant_plan' },
+  { utterance: 'how much on swiggy this month and how does it compare to my food budget', expected: 'assistant_plan', acceptable: ['assistant_plan', 'query_money'] },
+  // ── negatives: one question or one new entry stays on its fast path ──
+  { utterance: 'how much did I spend on swiggy this month', expected: 'query_money' },
+  { utterance: 'swiggy 450 for dinner', expected: 'log_money', note: 'logging ONE new purchase that names a merchant' },
+  { utterance: 'swiggy 450 for dinner and tag it work', expected: 'log_money', note: 'a NEW amount wins over "and"; plans never log entries' },
+  { utterance: 'coffee 120 and lunch 240', expected: 'log_money', note: 'two new amounts are still logging' },
+  { utterance: 'spent 80 on chai and how much on food this week', expected: 'log_money', acceptable: ['log_money', 'query_money'], note: 'a new amount first' },
 ]

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { isDemoMode, cannedAgentResponse, demoLimitedResponse, thisMonthPeriod, DEMO_EXAMPLES } from '@/lib/demo'
 import { isQueryPlan } from '@/lib/query-plans'
+import { isAssistantPlan } from '@/lib/assistant-plan'
 
 describe('isDemoMode — defaults OFF everywhere except the demo deploy', () => {
   it('true only when DEMO_MODE is truthy', () => {
@@ -76,5 +77,13 @@ describe('cannedAgentResponse — AI works with zero Groq quota', () => {
 describe('demoLimitedResponse', () => {
   it('flags demoLimited with a null payload (UI shows the deploy-your-own message)', () => {
     expect(demoLimitedResponse('anything')).toMatchObject({ intent: null, payload: null, demoLimited: true })
+  })
+})
+
+describe('demo plan example', () => {
+  it('returns a runnable assistant plan for the suggested multi-step phrase', () => {
+    const res = cannedAgentResponse('File BookNook under Shopping and show my shopping budget', [], '2026-11-23T06:00:00.000Z')
+    expect(res?.intent).toBe('assistant_plan')
+    expect(isAssistantPlan(res?.payload)).toBe(true)
   })
 })

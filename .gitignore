@@ -56,3 +56,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Playwright MCP snapshots and console logs (written while testing in a browser).
+.playwright-mcp/

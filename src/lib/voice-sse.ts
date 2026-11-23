@@ -45,7 +45,8 @@ export async function callVoiceApiStreaming(
     fd.append('audio', blob, filenameForMime(blob.type))
 
     arm()
-    const url = opts.transcribeOnly ? '/api/voice?mode=transcribe' : '/api/voice'
+    // `supports=assistant_plan`: this app version can run multi-step plans (older cached ones can't).
+    const url = opts.transcribeOnly ? '/api/voice?mode=transcribe' : '/api/voice?supports=assistant_plan'
     const res = await fetch(url, { method: 'POST', body: fd, signal: controller.signal })
     if (!res.ok || !res.body) return null
 

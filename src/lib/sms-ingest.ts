@@ -12,7 +12,8 @@ export function smsToMoneyPayload(
   if (!r.is_transaction || r.amount == null) return null
   return {
     amount: r.amount,
-    currency: (r.currency ?? primaryCurrency) as MoneyPayload['currency'],
+    // Uppercased so "inr" and "INR" are one currency; a foreign code (THB) is kept as-is.
+    currency: (r.currency ? r.currency.trim().toUpperCase() : primaryCurrency) as MoneyPayload['currency'],
     direction: r.direction ?? 'out',
     category_id: null,
     description: null,

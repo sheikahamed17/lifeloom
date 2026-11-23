@@ -204,6 +204,22 @@ async function markSynced(opIds: string[]) {
   })
 }
 
+/**
+ * Ops the server refused (values that can't be right). They stay on this device
+ * only; keep the last 50 with their reasons so the gap is diagnosable instead of
+ * silent (Settings › Data can surface `sync_meta.rejected_ops`).
+ */
+async function recordRejected(rejected: Array<{ id: string; reason: string }>) {
+  for (const r of rejected) console.warn('[sync] server refused op', r.id, r.reason)
+  await db.transaction('rw', db.sync_meta, async () => {
+    const existing = (await db.sync_meta.get('rejected_ops'))?.value
+    const list: Array<{ id: string; reason: string; at: string }> = existing ? JSON.parse(existing) : []
+    const at = new Date().toISOString()
+    for (const r of rejected) list.push({ ...r, at })
+    await db.sync_meta.put({ key: 'rejected_ops', value: JSON.stringify(list.slice(-50)) })
+  })
+}
+
 async function readLastSyncedHlc(): Promise<string | undefined> {
   return (await db.sync_meta.get('last_synced_hlc'))?.value
 }
@@ -212,9 +228,28 @@ async function writeLastSyncedHlc(hlc: string) {
   await db.sync_meta.put({ key: 'last_synced_hlc', value: hlc })
 }
 
-export async function pushPullOnce(_input: { userId: string }): Promise<{ applied: number; received: number }> {
+// Ops sent per request (the server handles at most 50 per request too, the
+// batch size this codebase treats as safe for D1). A bigger backlog goes over in
+// turns, up to SYNC_MAX_ROUNDS per call; the next sync carries on from there.
+const SYNC_BATCH = 50
+const SYNC_MAX_ROUNDS = 20
+
+export async function pushPullOnce(input: { userId: string }): Promise<{ applied: number; received: number }> {
+  let applied = 0
+  let received = 0
+  for (let round = 0; round < SYNC_MAX_ROUNDS; round++) {
+    const r = await pushPullRound(input)
+    applied += r.applied
+    received += r.received
+    if (!r.more) break
+  }
+  return { applied, received }
+}
+
+async function pushPullRound(_input: { userId: string }): Promise<{ applied: number; received: number; more: boolean }> {
   const deviceId = await getDeviceId()
-  const pending = await getPendingOps()
+  const allPending = await getPendingOps()
+  const pending = allPending.slice(0, SYNC_BATCH)
   const lastSyncedHlc = await readLastSyncedHlc()
 
   const res = await fetch('/api/sync', {
@@ -235,6 +270,7 @@ export async function pushPullOnce(_input: { userId: string }): Promise<{ applie
     server_hlc: string
     new_ops_from_server: Op[]
     applied_ack: string[]
+    rejected?: Array<{ id: string; reason: string }>
   }
 
   // Apply server ops locally
@@ -242,8 +278,13 @@ export async function pushPullOnce(_input: { userId: string }): Promise<{ applie
     await applyLocalOp(op)
   }
 
-  await markSynced(body.applied_ack)
+  // Ops pulled from the server are already there: mark them synced so they are
+  // never pushed back (that used to queue a whole bootstrap ahead of new edits).
+  await markSynced([...body.applied_ack, ...body.new_ops_from_server.map(o => o.id)])
+  if (body.rejected?.length) await recordRejected(body.rejected)
   await writeLastSyncedHlc(body.server_hlc)
 
-  return { applied: body.applied_ack.length, received: body.new_ops_from_server.length }
+  // Another round only if this one made progress and more is waiting.
+  const more = allPending.length > pending.length && body.applied_ack.length > 0
+  return { applied: body.applied_ack.length, received: body.new_ops_from_server.length, more }
 }

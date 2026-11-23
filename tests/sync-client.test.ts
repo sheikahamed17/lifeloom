@@ -85,6 +85,49 @@ describe('pushPullOnce', () => {
 
     fetchSpy.mockRestore()
   })
+
+  it('never pushes back ops it pulled, and records ops the server refused', async () => {
+    const localOp = await generateOp({ entity_kind: 'widget', entity_id: 'w1', op_type: 'create', payload: { label: 'local' }, user_id: 'u1' })
+    await applyLocalOp(localOp)
+    const serverOp = {
+      id: 'op-from-server', hlc: '0000000000999999-000000-server', device_id: 'server', user_id: 'u1',
+      entity_kind: 'widget' as const, entity_id: 'w2', op_type: 'create' as const, payload: { label: 'server' }, schema_version: 1,
+    }
+    const bodies: Array<{ new_ops: Array<{ id: string }> }> = []
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      bodies.push(JSON.parse(String((init as RequestInit).body)))
+      return new Response(JSON.stringify({
+        server_hlc: serverOp.hlc,
+        new_ops_from_server: bodies.length === 1 ? [serverOp] : [],
+        applied_ack: bodies.at(-1)!.new_ops.map(o => o.id),
+        rejected: bodies.length === 1 ? [{ id: localOp.id, reason: 'amount must be a whole number' }] : [],
+      }))
+    })
+
+    await pushPullOnce({ userId: 'u1' })
+    await pushPullOnce({ userId: 'u1' })
+
+    expect(bodies[0].new_ops.map(o => o.id)).toEqual([localOp.id])
+    expect(bodies[1].new_ops).toEqual([])   // neither the acked op nor the pulled one is re-sent
+    const rejected = JSON.parse((await db.sync_meta.get('rejected_ops'))!.value)
+    expect(rejected).toEqual([{ id: localOp.id, reason: 'amount must be a whole number', at: expect.any(String) }])
+    fetchSpy.mockRestore()
+  })
+
+  it('sends a big backlog in batches of 50 within one call', async () => {
+    for (let i = 0; i < 120; i++) {
+      await applyLocalOp(await generateOp({ entity_kind: 'widget', entity_id: `w${i}`, op_type: 'create', payload: { label: 'x' }, user_id: 'u1' }))
+    }
+    const sizes: number[] = []
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String((init as RequestInit).body)) as { new_ops: Array<{ id: string }> }
+      sizes.push(body.new_ops.length)
+      return new Response(JSON.stringify({ server_hlc: '0000000000000001-000000-s', new_ops_from_server: [], applied_ack: body.new_ops.map(o => o.id) }))
+    })
+    await pushPullOnce({ userId: 'u1' })
+    expect(sizes).toEqual([50, 50, 20])
+    fetchSpy.mockRestore()
+  })
 })
 
 describe('applyLocalOp — Phase 1 entity kinds', () => {

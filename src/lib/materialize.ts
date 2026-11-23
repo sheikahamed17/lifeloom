@@ -137,7 +137,10 @@ async function materializeRow_LWW(
   await db
     .insertInto(tableName as never)
     .values(row as never)
-    .onConflict(oc => oc.column('id' as never).doUpdateSet(updates as never))
+    // Only ever update THIS user's row: an op reusing another user's entity id
+    // (ids are client-chosen) must not overwrite their projection. The WHERE on
+    // DO UPDATE refers to the existing row, so the conflict becomes a no-op.
+    .onConflict(oc => oc.column('id' as never).doUpdateSet(updates as never).where('user_id' as never, '=', userId as never))
     .execute()
 }
 
@@ -188,6 +191,6 @@ async function materializeWidget(db: Kysely<DB>, op: Op, userId: string) {
       field_hlcs: row.field_hlcs,
       deleted_at: row.deleted_at,
       updated_at: row.updated_at,
-    }))
+    }).where('user_id', '=', userId))   // never another user's widget (see materializeRow_LWW)
     .execute()
 }

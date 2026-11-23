@@ -23,8 +23,47 @@ const withSerwist = withSerwistInit({
   reloadOnOnline: true,
 })
 
+// Security headers on every response (security audit, 23 Nov 2026).
+// - Enforced: nothing that can break the app. No framing (clickjacking), no
+//   plugins, no <base> hijack, no MIME sniffing, a strict referrer, HTTPS only,
+//   and device features limited to what the app uses (microphone for voice,
+//   camera for receipt photos).
+// - Report-only: the full script/style/connect policy. Browsers log what it
+//   WOULD block without blocking anything; enforce it once the console is clean.
+//   Next.js inlines bootstrap scripts and styles, hence 'unsafe-inline' for now.
+const ENFORCED_CSP = ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"].join('; ')
+const REPORT_ONLY_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "media-src 'self' blob:",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ')
+const SECURITY_HEADERS = [
+  { key: 'Content-Security-Policy', value: ENFORCED_CSP },
+  { key: 'Content-Security-Policy-Report-Only', value: REPORT_ONLY_CSP },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+  { key: 'Permissions-Policy', value: 'microphone=(self), camera=(self), geolocation=(), payment=(), usb=(), interest-cohort=()' },
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+]
+
 export default withSerwist({
   reactStrictMode: true,
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: '/:path*', headers: SECURITY_HEADERS }]
+  },
   turbopack: {},
   webpack(config) {
     return config

@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const NotePayloadSchema = z.object({
   title: z.string().max(200).nullable().optional(),

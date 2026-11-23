@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const LearningPayloadSchema = z.object({
   text: z.string().min(1).max(2000),

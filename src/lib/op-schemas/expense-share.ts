@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 // One person's part of one `out` money entry, in the entry's currency (minor
 // units). `settled_at` + `settled_account_id` record the repayment: it is a

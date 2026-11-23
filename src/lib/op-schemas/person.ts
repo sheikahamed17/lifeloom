@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 // Someone who can owe you money (a flatmate, a friend). Names are matched
 // case-insensitively at capture time, like categories; archived people are

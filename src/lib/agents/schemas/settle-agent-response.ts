@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
 
 // "Arun paid me 10000" → who paid, how much. The client turns this into a

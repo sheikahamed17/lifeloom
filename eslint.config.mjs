@@ -54,6 +54,18 @@ const eslintConfig = defineConfig([
       "no-restricted-syntax": ["error", ...paletteSelectors],
     },
   },
+  // zod comes from '@/lib/z', which sets `jitless` before any schema exists, so
+  // zod never probes `new Function` and the Content-Security-Policy can forbid
+  // 'unsafe-eval' (24 Nov 2026).
+  {
+    files: ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
+    ignores: ["src/lib/z.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        paths: [{ name: "zod", message: "Import { z } from '@/lib/z' (jitless zod, so the CSP needs no 'unsafe-eval')." }],
+      }],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

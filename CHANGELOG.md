@@ -9,6 +9,9 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+### Security
+- **The Content-Security-Policy is now enforced.** In v1.6.0 the full policy ran report-only, and production reported one violation: zod 4 probes `new Function("")` to decide whether it may compile fast parsers, and the policy forbids evaluating strings as code. zod now runs **jitless** (same results, never evaluates code), set in one wrapper, `src/lib/z.ts`, that every module imports `z` from; ESLint refuses a direct `zod` import. With nothing left to report, production enforces the whole policy: scripts, styles, images, fonts, connections, media and workers only from the app itself (`'unsafe-inline'` stays for Next.js's inline bootstrap), plus the framing and plugin rules. `next dev` keeps the full policy report-only, since hot reload uses `eval`.
+
 ## [1.6.0] — 2026-11-24
 
 **One sentence can now do several things.** Ask Lifeloom to "file all the

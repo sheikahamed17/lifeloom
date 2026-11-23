@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const INTENTS = ['log_money', 'log_task', 'query_money', 'query_task', 'query_learning', 'query_notes', 'chat', 'log_learning', 'log_note', 'set_budget', 'settle_share', 'assistant_plan'] as const
 

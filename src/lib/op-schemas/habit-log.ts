@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const HabitLogPayloadSchema = z.object({
   habit_id: z.string().min(1),

@@ -24,15 +24,12 @@ const withSerwist = withSerwistInit({
 })
 
 // Security headers on every response (security audit, 23 Nov 2026).
-// - Enforced: nothing that can break the app. No framing (clickjacking), no
-//   plugins, no <base> hijack, no MIME sniffing, a strict referrer, HTTPS only,
-//   and device features limited to what the app uses (microphone for voice,
-//   camera for receipt photos).
-// - Report-only: the full script/style/connect policy. Browsers log what it
-//   WOULD block without blocking anything; enforce it once the console is clean.
-//   Next.js inlines bootstrap scripts and styles, hence 'unsafe-inline' for now.
-const ENFORCED_CSP = ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"].join('; ')
-const REPORT_ONLY_CSP = [
+// The Content-Security-Policy is ENFORCED in production builds (24 Nov 2026):
+// zod runs jitless (src/lib/z.ts), so nothing in the app evaluates strings as
+// code and 'unsafe-eval' is not needed. Next.js inlines its bootstrap scripts
+// and styles, hence 'unsafe-inline'. `next dev` keeps only the framing/plugin
+// directives enforced and the rest report-only, because hot reload uses eval.
+const CSP_DIRECTIVES = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
@@ -47,9 +44,15 @@ const REPORT_ONLY_CSP = [
   "base-uri 'self'",
   "form-action 'self'",
 ].join('; ')
+const DEV_ENFORCED_CSP = ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"].join('; ')
+const CSP_HEADERS = process.env.NODE_ENV === 'production'
+  ? [{ key: 'Content-Security-Policy', value: CSP_DIRECTIVES }]
+  : [
+    { key: 'Content-Security-Policy', value: DEV_ENFORCED_CSP },
+    { key: 'Content-Security-Policy-Report-Only', value: CSP_DIRECTIVES },
+  ]
 const SECURITY_HEADERS = [
-  { key: 'Content-Security-Policy', value: ENFORCED_CSP },
-  { key: 'Content-Security-Policy-Report-Only', value: REPORT_ONLY_CSP },
+  ...CSP_HEADERS,
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },

@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 /**
  * Metrics JSON structure validated before metrics field serializes to string.

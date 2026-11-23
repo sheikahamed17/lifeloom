@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const QueryNotesResponseSchema = z.object({
   search: z.string().nullable().default(null),

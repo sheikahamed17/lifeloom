@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from '@/lib/z'
 
 export const SmsAgentResponseSchema = z.object({
   is_transaction: z.boolean(),

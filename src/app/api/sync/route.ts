@@ -7,6 +7,15 @@ import { createDb } from '@/lib/db'
 import { OpSchema, type Op } from '@/types/ops'
 import { filterNewOps, orderOpsAfter } from '@/lib/sync-server'
 import { materializeRow } from '@/lib/materialize'
+import { validateOpPayload } from '@/lib/op-validate'
+
+// Ops handled per request. A bigger backlog is processed in turns: only handled
+// ops are acknowledged, and the client re-sends the rest next time (it marks an
+// op synced only when acknowledged), so even an older app version that sends its
+// whole backlog converges instead of overrunning Worker/D1 limits.
+// 50: each new op costs ~3 D1 queries, and 50 is the batch size this codebase
+// already treats as safe (the 2026-08-05 1102 incident; account-autotag, plans).
+export const MAX_OPS_PER_SYNC = 50
 
 const RequestSchema = z.object({
   device_id: z.string().min(1),
@@ -31,14 +40,17 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
   }
-  const { last_synced_hlc, new_ops } = parsed.data
+  const { last_synced_hlc } = parsed.data
 
   // Authorization: every op must claim this user
-  for (const op of new_ops) {
+  for (const op of parsed.data.new_ops) {
     if (op.user_id !== userId) {
       return NextResponse.json({ error: 'op.user_id mismatch' }, { status: 403 })
     }
   }
+
+  // This turn's share of the backlog; the rest stays pending on the client.
+  const batch = parsed.data.new_ops.slice(0, MAX_OPS_PER_SYNC)
 
   try {
   const { env } = getCloudflareContext()
@@ -63,7 +75,7 @@ export async function POST(req: Request) {
   //    wedged (the backlog only grows). 90 leaves headroom under the limit.
   const DEDUP_CHUNK = 90
   const existingIncomingIds = new Set<string>()
-  const incomingIds = new_ops.map(o => o.id)
+  const incomingIds = batch.map(o => o.id)
   for (let i = 0; i < incomingIds.length; i += DEDUP_CHUNK) {
     const batch = incomingIds.slice(i, i + DEDUP_CHUNK)
     const rows = await db.selectFrom('op_log')
@@ -73,7 +85,18 @@ export async function POST(req: Request) {
       .execute()
     for (const r of rows) existingIncomingIds.add(r.id)
   }
-  const newOps = filterNewOps(new_ops, existingIncomingIds)
+  // An op whose payload can't be right (amount "abc", a currency that isn't a
+  // code, a date that isn't one) is never stored, so it can't spread to other
+  // devices. It IS acknowledged, or the client would re-send it forever and sync
+  // would wedge. Checked after dedup: echoes of ops already stored aren't re-judged.
+  const rejected: Array<{ id: string; reason: string }> = []
+  const newOps = filterNewOps(batch, existingIncomingIds).filter(op => {
+    const reason = validateOpPayload(op)
+    if (!reason) return true
+    rejected.push({ id: op.id, reason })
+    console.warn('[sync] rejected op', op.id, op.entity_kind, reason)
+    return false
+  })
 
   // 2. Persist + materialize each genuinely-new op (bounded by |newOps|).
   //    op_log is the source of truth; a materialize (projection) failure is
@@ -97,17 +120,18 @@ export async function POST(req: Request) {
   const deltaRows = await pull.orderBy('hlc', 'asc').selectAll().execute()
   const opsForClient = orderOpsAfter(deltaRows.map(rowToOp), last_synced_hlc)
 
-  // 4. Cursor = max HLC (ORDER BY hlc DESC LIMIT 1 — index-backed, no aggregate).
-  const maxRow = await db.selectFrom('op_log')
-    .where('user_id', '=', userId)
-    .orderBy('hlc', 'desc').limit(1)
-    .select('hlc').executeTakeFirst()
-  const serverHlc = maxRow?.hlc ?? '0000000000000000-000000-server'
+  // 4. Cursor = the newest op this response carries (deltaRows is HLC-ascending).
+  //    A separate MAX query could see an op inserted after the pull above and move
+  //    the cursor past it without it ever being sent. No delta: the cursor stays.
+  const serverHlc = deltaRows.length > 0
+    ? deltaRows[deltaRows.length - 1].hlc
+    : (last_synced_hlc ?? '0000000000000000-000000-server')
 
   return NextResponse.json({
     server_hlc: serverHlc,
     new_ops_from_server: opsForClient,
-    applied_ack: new_ops.map(o => o.id),
+    applied_ack: batch.map(o => o.id),
+    rejected,
   })
   } catch (err) {
     // op_log is the source of truth and is written before this point per op; a

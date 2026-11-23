@@ -34,6 +34,15 @@ describe('AI endpoints are rate limited per user', () => {
     expect(res.status).toBe(413)
   })
 
+  it('/api/receipt → 429 (the costliest call: a vision model)', async () => {
+    const { POST } = await import('@/app/api/receipt/route')
+    const fd = new FormData()
+    fd.append('image', new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10])], { type: 'image/jpeg' }))
+    const res = await POST(new Request('http://x/api/receipt', { method: 'POST', body: fd }))
+    expect(res.status).toBe(429)
+    expect(consumeRateLimit).toHaveBeenCalledWith(expect.anything(), 'ai:receipt:u1', expect.objectContaining({ max: 10 }))
+  })
+
   it('/api/insights/generate → 429', async () => {
     const { POST } = await import('@/app/api/insights/generate/route')
     const res = await POST(new Request('http://x/api/insights/generate', { method: 'POST' }))

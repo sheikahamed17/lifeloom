@@ -127,10 +127,13 @@ function buildAuth() {
     },
     // Rate limits live in D1 (migration 0032) so every Worker isolate shares one
     // count; the default memory store counted per isolate. Better Auth's rules
-    // stay (3 sign-in attempts per 10 s per IP, 100 per 10 s elsewhere).
-    // /get-session runs on every page load and isn't a guessing target, so it
-    // skips the D1 write. The store fails open on a D1 error (src/lib/rate-limit.ts).
+    // stay: the magic-link plugin's 5 requests per 60 s per IP for sending and
+    // for verifying a link, 3 per 10 s for other sign-in paths, 100 per 10 s
+    // elsewhere. /get-session runs on every page load and isn't a guessing
+    // target, so it skips the D1 write. The store fails open on a D1 error
+    // (src/lib/rate-limit.ts). Enabled explicitly rather than via NODE_ENV.
     rateLimit: {
+      enabled: true,
       customStorage: { consume: (key, rule) => consumeRateLimit(db, key, rule) },
       customRules: { '/get-session': false },
     },

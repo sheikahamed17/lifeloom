@@ -7,6 +7,7 @@ import { captureCategories } from '@/lib/capture-categories'
 import { makeGroqClient } from '@/lib/agents/llm-client'
 import { parseReceiptImage } from '@/lib/agents/receipt-agent'
 import { sniffImageType } from '@/lib/image-sniff'
+import { AI_RATE_RULES, consumeRateLimit } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
@@ -69,6 +70,10 @@ export async function POST(req: Request) {
   const groq = makeGroqClient(cfEnv.GROQ_API_KEY)
 
   const db = createDb(cfEnv.DB)
+  const limit = await consumeRateLimit(db, `ai:receipt:${userId}`, AI_RATE_RULES.receipt)
+  if (!limit.allowed) {
+    return NextResponse.json({ error: 'rate_limited', retry_after: limit.retryAfter }, { status: 429, headers: { 'retry-after': String(limit.retryAfter) } })
+  }
   const prefs = await loadUserPrefs(db, userId)
 
   // Fetch categories

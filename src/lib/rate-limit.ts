@@ -45,4 +45,5 @@ export const AI_RATE_RULES = {
   agent: { window: 60, max: 30 },
   voice: { window: 60, max: 20 },
   insights: { window: 60 * 60, max: 10 },
+  receipt: { window: 60, max: 10 },
 } satisfies Record<string, RateRule>

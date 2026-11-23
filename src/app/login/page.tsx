@@ -44,7 +44,14 @@ export default function LoginPage() {
     e.preventDefault()
     setState('sending'); setErrorMsg('')
     try {
-      await authClient.signIn.magicLink({ email, callbackURL: '/app' })
+      const res = await authClient.signIn.magicLink({ email, callbackURL: '/app' })
+      if (res?.error) {
+        setErrorMsg(res.error.status === 429
+          ? 'Too many sign-in links just now. Wait a minute, then try again.'
+          : (res.error.message || 'Couldn’t send the sign-in link. Try again.'))
+        setState('error')
+        return
+      }
       setState('sent')
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err))

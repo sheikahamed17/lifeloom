@@ -9,6 +9,13 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+## [1.6.1] — 2026-11-24
+
+A security patch: the Content-Security-Policy that shipped report-only in
+1.6.0 is now **enforced** in production. Nothing in the app evaluates strings
+as code any more, so the browser refuses scripts, styles, connections and media
+from anywhere but the app itself. No migration, no behaviour change.
+
 ### Security
 - **The Content-Security-Policy is now enforced.** In v1.6.0 the full policy ran report-only, and production reported one violation: zod 4 probes `new Function("")` to decide whether it may compile fast parsers, and the policy forbids evaluating strings as code. zod now runs **jitless** (same results, never evaluates code), set in one wrapper, `src/lib/z.ts`, that every module imports `z` from; ESLint refuses a direct `zod` import. With nothing left to report, production enforces the whole policy: scripts, styles, images, fonts, connections, media and workers only from the app itself (`'unsafe-inline'` stays for Next.js's inline bootstrap), plus the framing and plugin rules. `next dev` keeps the full policy report-only, since hot reload uses `eval`.
 
@@ -201,7 +208,8 @@ See the [v1.1.0 release notes](https://github.com/sheikahamed17/lifeloom/release
 First stable release — the clean starting line.
 See the [v1.0.0 release notes](https://github.com/sheikahamed17/lifeloom/releases/tag/v1.0.0).
 
-[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.0...main
+[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.1...main
+[1.6.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/sheikahamed17/lifeloom/releases/tag/v1.4.0

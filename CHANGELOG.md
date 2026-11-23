@@ -9,6 +9,12 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+### Added
+- **Several things in one sentence.** Ask for more than one thing at once, or for a change to many entries ("file all the Swiggy orders in Needs you under Food and show my food budget", "everything from Uber last month is Transport, tag it work"). The AI writes a short plan from a fixed set of steps (find, total, breakdown, budget, file under a category, move to an account, tag, reply), and your device runs it over your local data.
+  - **Nothing changes without your say-so.** Every change is previewed first ("File 6 entries under Food · SWIGGY ×4, ZOMATO ×2 · ₹2,340"), is written only when you tap **Do it**, and one Undo puts the whole batch back.
+  - **Your data stays private.** The AI sees only your words and your category and account names, never your entries or amounts, and the figures in the reply are filled in on your device.
+  - Single questions and single entries keep their quick path. Spec: `docs/superpowers/specs/2026-11-23-lifeloom-assistant-plans-design.md`.
+
 ### Fixed
 - **Yen amounts on the capture and edit card.** JPY has no minor unit, but the card treated every currency as having two decimals: a ¥1,500 entry showed as ¥15, and typing 1500 saved ¥150,000. The amount, split parts, shared-with amounts, "your share", "remaining" and the confirm button now all read and write whole yen. Amount text goes through new `amountText` / `parseAmountFor` / `formatMajor` helpers in `src/lib/currency.ts`, which "I paid this for someone" and "Record a payment" now share.
 - **Yen amounts in Settings and in answers.** Adding or editing an account's opening balance, a goal's target or saved amount, or a transfer now reads typed yen as whole yen (it used to multiply by 100, so editing a ¥1,500 balance and saving it again made it ¥150,000). The answer cards for questions about your money show yen entries at their real amount instead of a hundredth of it.

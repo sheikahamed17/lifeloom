@@ -40,6 +40,7 @@ export const DEMO_EXAMPLES = [
   "what's overdue?",
   'rent 20000 split with Arun',
   'Arun paid me 10000',
+  'File BookNook under Shopping and show my shopping budget',
 ] as const
 
 export type AgentResponse = {
@@ -57,6 +58,20 @@ type Person = { id: string; name: string }
 // from the request's live categories + timestamp so it drops straight into the
 // existing confirmation-chip / query-answer UI.
 const CANNED: Record<string, (cats: Cat[], nowIso: string, people: Person[]) => AgentResponse> = {
+  // A multi-step plan: the seeded BOOKNOOK import is waiting in Needs you with no
+  // category, and Shopping has a budget, so the preview has one change to show.
+  'file booknook under shopping and show my shopping budget': () => ({
+    transcript: 'File BookNook under Shopping and show my shopping budget', intent: 'assistant_plan', confidence: 0.94,
+    payload: {
+      kind: 'assistant_plan',
+      steps: [
+        { id: 's1', op: 'find_money', where: { needs_review: true, text_any: ['booknook'], direction: 'out' } },
+        { id: 's2', op: 'set_category', entries: '$s1', category: 'Shopping' },
+        { id: 's3', op: 'budget_status', category: 'Shopping' },
+        { id: 's4', op: 'say', text: '{s2.summary}. {s3.summary}.' },
+      ],
+    },
+  }),
   'lunch 240': (cats, nowIso) => moneyDraft('lunch 240', 24000, 'Dining', 'Lunch', cats, nowIso),
   'coffee 120': (cats, nowIso) => moneyDraft('coffee 120', 12000, 'Dining', 'Coffee', cats, nowIso),
   'finish the report by friday': (_cats, _nowIso) => ({

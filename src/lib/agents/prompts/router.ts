@@ -1,4 +1,4 @@
-export const ROUTER_SYSTEM_PROMPT = `You classify a single user utterance into one of eleven intents for a personal-finance + task + learning + note voice assistant.
+export const ROUTER_SYSTEM_PROMPT = `You classify a single user utterance into one of twelve intents for a personal-finance + task + learning + note voice assistant.
 
 Intents:
 - "log_money"      — the user is logging a money transaction they made (spent, paid, got, received, bought)
@@ -11,13 +11,14 @@ Intents:
 - "query_task"     — asking about their tasks (what's due today, show me my tasks)
 - "query_learning" — asking about things they have learned (what did I learn about X, show my learnings)
 - "query_notes"    — asking to find or search their notes (find my note about X, search my notes for Y)
+- "assistant_plan" — ONE message that asks for SEVERAL things about their money at once ("file X under Food AND tell me my food budget"), OR asks to CHANGE MANY EXISTING entries at once (file / move / put / tag ALL or EVERY entry matching something: "everything from Uber is Transport", "tag all the Swiggy orders work", "file the Needs you imports from Zomato under Food")
 - "chat"           — small talk, greetings, instructions, or anything that isn't logging or querying
 
 Rules:
 - Always return a confidence between 0.0 and 1.0
 - If recent messages are provided and the current message is a short follow-up (e.g. "and last month?", "what about food?"), infer the intent it continues.
 - Return ONLY this JSON object (no prose, no markdown, no explanation):
-  { "intent": "log_money" | "log_task" | "log_learning" | "log_note" | "query_money" | "query_task" | "query_learning" | "query_notes" | "chat" | "set_budget" | "settle_share", "confidence": <number> }
+  { "intent": "log_money" | "log_task" | "log_learning" | "log_note" | "query_money" | "query_task" | "query_learning" | "query_notes" | "chat" | "set_budget" | "settle_share" | "assistant_plan", "confidence": <number> }
 
 Examples (money):
 User: "spent 80 on chai"             → {"intent":"log_money","confidence":0.98}
@@ -75,6 +76,14 @@ User: "got 10k back from Arun for rent"     → {"intent":"settle_share","confid
 User: "Priya transferred her share, 800"    → {"intent":"settle_share","confidence":0.93}
 User: "paid Arun 500 for lunch"             → {"intent":"log_money","confidence":0.95}
 
+Examples (several things at once / changing many entries):
+User: "file all the swiggy orders under food and show my food budget"   → {"intent":"assistant_plan","confidence":0.94}
+User: "everything from uber last month is transport"                    → {"intent":"assistant_plan","confidence":0.93}
+User: "tag all my zomato orders this month as work"                     → {"intent":"assistant_plan","confidence":0.92}
+User: "put the needs you imports from amazon under shopping"            → {"intent":"assistant_plan","confidence":0.92}
+User: "how much on swiggy this month and how does that compare to my food budget" → {"intent":"assistant_plan","confidence":0.9}
+User: "how much did I spend on swiggy this month"                       → {"intent":"query_money","confidence":0.94}
+
 Examples (budgets):
 User: "set a budget for food 8000"    → {"intent":"set_budget","confidence":0.96}
 User: "budget 5000 for groceries"     → {"intent":"set_budget","confidence":0.95}
@@ -103,4 +112,7 @@ Tie-breakers:
 - "<person> paid me N" / "got N back from <person>" / "<person> settled up" / "<person> transferred (their) share" (money coming BACK from someone who owed it) → settle_share, NOT log_money.
 - "paid <person> N" / "gave <person> N" (the user paying someone) → log_money, NOT settle_share. "<amount> split with <person>" / "shared with <people>" (the user paid, others owe) → log_money.
 - A plain income phrase with no person who owed the user ("got salary", "refund received") → log_money, NOT settle_share.
+- ONE money question ("how much on food last week", "breakdown this month") → query_money, NOT assistant_plan. Two or more money requests joined by "and"/"then" in one message, or any request to change MANY EXISTING entries (all / every / everything / the imports from X) → assistant_plan.
+- Logging ONE new purchase ("swiggy 450 for dinner") → log_money, even though it names a merchant. assistant_plan is for entries that ALREADY exist.
+- If the message states a NEW amount being spent or received (a number for something that just happened: "swiggy 450 and tag it work", "coffee 120 and lunch 240", "spent 80 on chai and how much on food this week") → log_money, NOT assistant_plan. assistant_plan never logs new entries.
 `

@@ -9,6 +9,7 @@ import { isDemoMode } from '@/lib/demo'
 import { makeGroqClient } from '@/lib/agents/llm-client'
 import { groqWhisper } from '@/lib/agents/whisper'
 import { routeIntent } from '@/lib/agents/router'
+import { parseAssistantPlan } from '@/lib/agents/plan-agent'
 import { parseMoneyEntry } from '@/lib/agents/money-agent'
 import { parseTaskEntry } from '@/lib/agents/task-agent'
 import { parseLearning } from '@/lib/agents/learning-agent'
@@ -79,6 +80,15 @@ export async function POST(req: Request) {
     .where('deleted_at', 'is', null)
     .select(['id', 'name'])
     .execute()
+
+  // Active account names, for plans ("move every Uber ride to HDFC").
+  const accountNames = (await db
+    .selectFrom('accounts')
+    .where('user_id', '=', userId)
+    .where('is_archived', '=', 0)
+    .where('deleted_at', 'is', null)
+    .select(['name'])
+    .execute()).map(a => a.name)
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -184,6 +194,18 @@ export async function POST(req: Request) {
               source: 'voice',
             },
           })
+        } else if (router.intent === 'assistant_plan') {
+          // Only a client that says it can run plans gets one (older cached app versions can't).
+          const supportsPlans = new URL(req.url).searchParams.get('supports')?.split(',').includes('assistant_plan')
+          const plan = !supportsPlans ? null : await parseAssistantPlan({
+            client: groq,
+            text: transcript,
+            categories: cats.map(c => ({ name: c.name, kind: c.kind as 'spend' | 'income' })),
+            accounts: accountNames,
+            nowIso,
+            userTz: prefs.tz,
+          }).catch(err => { console.error('assistant_plan', err); return null })
+          send({ step: 'payload', intent: 'assistant_plan', transcript, payload: plan ? { kind: 'assistant_plan', steps: plan.steps } : null })
         } else if (router.intent === 'query_money') {
           const plan = await parseMoneyQuery({
             client: groq,

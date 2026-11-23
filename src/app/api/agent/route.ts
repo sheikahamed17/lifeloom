@@ -17,6 +17,7 @@ import { parseLearning } from '@/lib/agents/learning-agent'
 import { parseNote } from '@/lib/agents/note-agent'
 import { parseBudget } from '@/lib/agents/budget-agent'
 import { parseSettlement } from '@/lib/agents/settle-agent'
+import { parseAssistantPlan } from '@/lib/agents/plan-agent'
 import { matchPeople, matchPerson } from '@/lib/people-match'
 
 export const dynamic = 'force-dynamic'
@@ -31,6 +32,11 @@ const RequestSchema = z.object({
   history: z.array(z.string().max(500)).max(12).optional().default([]),
   // Active people (for "split with Arun" / "Arun paid me"); names map back to ids here.
   people: z.array(z.object({ id: z.string(), name: z.string() })).max(200).optional().default([]),
+  // Active account names, for plans ("move every Uber ride to HDFC"). Names only.
+  accounts: z.array(z.object({ name: z.string().max(60) })).max(100).optional().default([]),
+  // What this client can show. An app version cached before plans existed sends
+  // nothing here and would open a plan as a money chip, so it gets "unplaced".
+  supports: z.array(z.string().max(40)).max(20).optional().default([]),
 })
 
 async function loadUserPrefs(db: ReturnType<typeof createDb>, userId: string) {
@@ -203,6 +209,29 @@ export async function POST(req: Request) {
         payload: matchedCat
           ? { kind: 'budget', category_id: matchedCat.id, category_name: matchedCat.name, amount: parsedBudget.amount, currency: parsedBudget.currency }
           : null,   // no matching spend category → nothing to set
+      })
+    }
+
+    // Several things at once, or a change to many entries: a plan the client runs
+    // over its local data. A plan the app can't run is answered like "unplaced".
+    if (router.intent === 'assistant_plan') {
+      if (!parsed.data.supports.includes('assistant_plan')) {
+        return NextResponse.json({ transcript: parsed.data.text, intent: 'assistant_plan', confidence: router.confidence, payload: null })
+      }
+      const plan = await parseAssistantPlan({
+        client: groq,
+        text: parsed.data.text,
+        categories: parsed.data.categories.map(c => ({ name: c.name, kind: c.kind })),
+        accounts: parsed.data.accounts.map(a => a.name),
+        history: parsed.data.history,
+        nowIso,
+        userTz: prefs.tz,
+      }).catch(err => { console.error('assistant_plan', err); return null })
+      return NextResponse.json({
+        transcript: parsed.data.text,
+        intent: 'assistant_plan',
+        confidence: router.confidence,
+        payload: plan ? { kind: 'assistant_plan', steps: plan.steps } : null,
       })
     }
 

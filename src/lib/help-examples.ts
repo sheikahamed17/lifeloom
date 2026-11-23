@@ -40,6 +40,11 @@ export const HELP_EXAMPLES: HelpExample[] = [
     prompt: "what's overdue?",
     domain: 'ask',
   },
+  {
+    label: 'Several at once',
+    prompt: 'file all the Swiggy orders in Needs you under Food and show my food budget',
+    domain: 'ask',
+  },
 ]
 
 export function examplesByDomain(domain: HelpExample['domain']): HelpExample[] {

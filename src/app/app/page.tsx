@@ -55,6 +55,9 @@ import type { ShareDraftRow } from '@/lib/share-edit'
 import { applyShareRows } from '@/lib/share-apply'
 import { owedByPerson } from '@/lib/shares'
 import { usePeople } from '@/hooks/use-people'
+import { useAccounts } from '@/hooks/use-accounts'
+import { PlanAnswerCard } from '@/components/capture/plan-answer-card'
+import { toAssistantPlan, type AssistantPlanPayload } from '@/lib/assistant-plan'
 import { blankDraftForKind } from '@/lib/blank-draft'
 import { manualDraftFromText } from '@/lib/manual-draft'
 import { useOnline } from '@/hooks/use-online'
@@ -107,6 +110,10 @@ function AppPageInner() {
   const [focusId, setFocusId] = useState<string | null>(null)
   const [drainTick, setDrainTick] = useState(0)
   const [queryPlan, setQueryPlan] = useState<QueryPlan | null>(null)
+  // Several things at once (or a change to many entries): run on the device, previewed before any change.
+  const [assistantPlan, setAssistantPlan] = useState<AssistantPlanPayload | null>(null)
+  // Bumped for every plan that arrives, so repeating the same sentence runs a fresh card.
+  const [planNonce, setPlanNonce] = useState(0)
   const [querySource, setQuerySource] = useState<'voice' | 'text' | null>(null)
   const [parsing, setParsing] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
@@ -146,7 +153,7 @@ function AppPageInner() {
 
   // The capture field stays on screen, so a capture can start deep in the list: bring
   // whatever it opens (editor, answer, help, the "couldn't tell" message) into view.
-  const captureResult = draft ? 'chip' : queryPlan ? 'answer' : showHelp ? 'help' : captureNotice
+  const captureResult = draft ? 'chip' : assistantPlan ? `plan-${planNonce}` : queryPlan ? 'answer' : showHelp ? 'help' : captureNotice
   useEffect(() => {
     if (!captureResult) return
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -309,6 +316,7 @@ function AppPageInner() {
 
   const categories = useCategories(user?.id)
   const people = usePeople(user?.id)
+  const accounts = useAccounts(user?.id)
   const categoryById = useMemo(() => new Map(categories.map(c => [c.id, c])), [categories])
 
   const openTasksForBadge = useTasks(user?.id, 'open')
@@ -351,9 +359,22 @@ function AppPageInner() {
     for (const id of ids) await applyLocalOp(await generateOp({ entity_kind: kind, entity_id: id, op_type: 'delete', payload: {}, user_id: user.id }))
   }
 
+  // A plan arrived (typed or spoken): it replaces whatever answer was showing.
+  function showPlan(plan: AssistantPlanPayload) {
+    dismissQuery()
+    setShowHelp(false)
+    setAssistantPlan(plan)
+    setPlanNonce(n => n + 1)
+  }
+  function dismissPlan() {
+    setAssistantPlan(null)
+    requestAnimationFrame(() => captureInputRef.current?.focus())
+  }
+
   async function parseText() {
     if (!text.trim() || !user) return
     setCaptureNotice(null)
+    setAssistantPlan(null)   // a new capture replaces a plan card, even one still previewing
     if (!online) {
       setDraft(manualDraftFromText(tabKind(), text.trim(), prefs.primary_currency ?? 'INR', new Date().toISOString()))
       setText('')
@@ -368,6 +389,8 @@ function AppPageInner() {
           text: text.trim(),
           categories: categories.map(c => ({ id: c.id, name: c.name, kind: c.kind })),
           people: people.map(p => ({ id: p.id, name: p.name })),
+          accounts: accounts.map(a => ({ name: a.name })),
+          supports: ['assistant_plan'],
         }),
       })
       if (!res.ok) throw new Error(`/api/agent ${res.status}`)
@@ -385,6 +408,12 @@ function AppPageInner() {
       }
       if (isSettleSharePayload(data.payload)) {
         await startSettlement(data.payload)
+        setText('')
+        return
+      }
+      const plan = toAssistantPlan(data.payload)
+      if (plan) {
+        showPlan(plan)
         setText('')
         return
       }
@@ -937,6 +966,8 @@ function AppPageInner() {
                       } else if (!payload) {
                         setText(transcript)
                         setCaptureNotice('unplaced')
+                      } else if (toAssistantPlan(payload)) {
+                        showPlan(toAssistantPlan(payload)!)
                       } else if (isQueryPlan(payload)) {
                         setQueryPlan(payload)
                         setQuerySource('voice')
@@ -1015,6 +1046,9 @@ function AppPageInner() {
                 />
               )}
 
+              {assistantPlan && (
+                <PlanAnswerCard key={planNonce} userId={user.id} plan={assistantPlan} onDismiss={dismissPlan} />
+              )}
               {queryPlan && queryPlan.kind === 'query_money' && (
                 <QueryAnswerCard userId={user.id} plan={queryPlan} onResult={handleAnswerResult} onDismiss={dismissQuery} />
               )}
@@ -1028,7 +1062,7 @@ function AppPageInner() {
                 <QueryNotesListAnswer userId={user.id} plan={queryPlan} onResult={handleAnswerResult} onDismiss={dismissQuery} />
               )}
 
-              {showHelp && !draft && !queryPlan && (
+              {showHelp && !draft && !queryPlan && !assistantPlan && (
                 <HelpCard
                   onPick={(p) => {
                     setShowHelp(false)

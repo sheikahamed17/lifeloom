@@ -1,5 +1,4 @@
 import type { Op } from '@/types/ops'
-import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
 
 /**
  * Server-side sanity checks for an op's payload before /api/sync stores it.
@@ -13,17 +12,22 @@ import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
  * present in the payload are checked, so partial updates pass.
  */
 
-export const OP_PAYLOAD_MAX_BYTES = 64 * 1024
+// Far above any real note or journal entry (their fields have no length limit);
+// this only stops a payload that would bloat every device.
+export const OP_PAYLOAD_MAX_BYTES = 512 * 1024
 
 type Rule =
   | { type: 'int'; min?: number; nullable?: boolean }
   | { type: 'enum'; values: readonly string[]; nullable?: boolean }
+  | { type: 'currency' }
   | { type: 'date'; nullable?: boolean }
   | { type: 'strings' }
 
 const int = (min?: number, nullable = false): Rule => ({ type: 'int', min, nullable })
 const date = (nullable = false): Rule => ({ type: 'date', nullable })
-const CURRENCY: Rule = { type: 'enum', values: SUPPORTED_CURRENCIES }
+// Any ISO-style 3-letter code, not just the app's picker list: an imported card
+// alert from abroad can carry THB or CHF, and later edits send it back.
+const CURRENCY: Rule = { type: 'currency' }
 const DIRECTION: Rule = { type: 'enum', values: ['in', 'out'] }
 const TAGS: Rule = { type: 'strings' }
 
@@ -58,6 +62,8 @@ function check(field: string, value: unknown, rule: Rule): string | null {
       return null
     case 'enum':
       return typeof value === 'string' && rule.values.includes(value) ? null : `${field} is not one of the allowed values`
+    case 'currency':
+      return typeof value === 'string' && /^[A-Za-z]{3}$/.test(value) ? null : `${field} must be a 3-letter currency code`
     case 'date':
       return typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? null : `${field} must be a date`
     case 'strings':

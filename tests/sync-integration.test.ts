@@ -415,18 +415,18 @@ describe('/api/sync — Phase 1 entity kinds', () => {
     })
   })
 
-  it('handles at most 200 ops per request and acknowledges only those (the rest come next time)', async () => {
+  it('handles at most 50 ops per request and acknowledges only those (the rest come next time)', async () => {
     await withTestUser(async ({ userId, callSync }) => {
-      const ops = Array.from({ length: 250 }, (_, i) => ({
+      const ops = Array.from({ length: 70 }, (_, i) => ({
         id: `op-n${i}`, hlc: `${String(i + 1).padStart(16, '0')}-000000-d1`, device_id: 'd1', user_id: userId,
         entity_kind: 'note', entity_id: `n${i}`, op_type: 'create' as const,
         payload: { body: 'x', occurred_at: '2026-11-20T10:00:00.000Z', source: 'manual', tags: [] }, schema_version: 1,
       }))
       const first = await callSync({ device_id: 'd1', new_ops: ops })
-      expect(first.applied_ack).toHaveLength(200)
-      expect(first.applied_ack[199]).toBe('op-n199')
-      const second = await callSync({ device_id: 'd1', new_ops: ops.slice(200) })
-      expect(second.applied_ack).toHaveLength(50)
+      expect(first.applied_ack).toHaveLength(50)
+      expect(first.applied_ack[49]).toBe('op-n49')
+      const second = await callSync({ device_id: 'd1', new_ops: ops.slice(50) })
+      expect(second.applied_ack).toHaveLength(20)
     })
   })
 
@@ -912,11 +912,17 @@ describe('/api/sync — D1 bound-parameter limit (dedup chunking)', () => {
         schema_version: 1,
       }))
 
-      const push = await callSync({ device_id: 'd1', new_ops: ops })
-
-      // Must succeed (no 500) and ack every op so the client can mark them synced.
-      expect(push.error).toBeUndefined()
-      expect(push.applied_ack).toHaveLength(150)
+      // An older client sends its whole backlog every time; the server takes 50
+      // per request and acks only those, so the client converges in turns.
+      let pending = ops
+      for (let round = 0; round < 10 && pending.length > 0; round++) {
+        const push = await callSync({ device_id: 'd1', new_ops: pending })
+        expect(push.error).toBeUndefined()
+        expect(push.applied_ack.length).toBeLessThanOrEqual(50)
+        const acked = new Set(push.applied_ack)
+        pending = pending.filter(o => !acked.has(o.id))
+      }
+      expect(pending).toEqual([])
 
       // All 150 persisted to the op_log exactly once.
       const rows = await testDb.selectFrom('op_log').where('user_id', '=', userId).selectAll().execute()
@@ -938,11 +944,19 @@ describe('/api/sync — D1 bound-parameter limit (dedup chunking)', () => {
         schema_version: 1,
       })
       const ops = Array.from({ length: 130 }, (_, i) => mk(i))
-      await callSync({ device_id: 'd1', new_ops: ops })
-      // Re-push the exact same 130 ops — dedup must recognise all as existing,
-      // creating no duplicates, across the 90-id chunk boundary.
-      const repush = await callSync({ device_id: 'd1', new_ops: ops })
-      expect(repush.error).toBeUndefined()
+      const pushAll = async () => {
+        let pending = ops
+        for (let round = 0; round < 10 && pending.length > 0; round++) {
+          const res = await callSync({ device_id: 'd1', new_ops: pending })
+          expect(res.error).toBeUndefined()
+          const acked = new Set(res.applied_ack)
+          pending = pending.filter(o => !acked.has(o.id))
+        }
+      }
+      await pushAll()
+      // Re-push the exact same 130 ops: dedup must recognise all as existing,
+      // creating no duplicates.
+      await pushAll()
       const rows = await testDb.selectFrom('op_log').where('user_id', '=', userId).selectAll().execute()
       expect(rows).toHaveLength(130)
     })

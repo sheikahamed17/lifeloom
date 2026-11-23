@@ -26,7 +26,9 @@ describe('validateOpPayload — what the audit sent', () => {
   })
 
   it('rejects unknown currencies and directions, and dates that are not dates', () => {
-    expect(validateOpPayload(op('money', { ...money, currency: 'XYZ' }))).toMatch(/currency/)
+    expect(validateOpPayload(op('money', { ...money, currency: 'XYZW' }))).toMatch(/currency/)
+    expect(validateOpPayload(op('money', { ...money, currency: 12 }))).toMatch(/currency/)
+    expect(validateOpPayload(op('money', { ...money, currency: 'THB' }))).toBeNull()   // imported from abroad
     expect(validateOpPayload(op('money', { ...money, direction: 'sideways' }))).toMatch(/direction/)
     expect(validateOpPayload(op('money', { ...money, occurred_at: 'not-a-date' }))).toMatch(/occurred_at/)
     expect(validateOpPayload(op('money', { ...money, occurred_at: null }))).toMatch(/occurred_at/)

@@ -9,6 +9,9 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+### Added
+- **The assistant now handles people, reminders and notes.** In one sentence: "Friday’s dinner at Toit was for Priya, she owes all of it. How much does she owe me now?", or "the credits from Arun this week are him paying me back, and remind me on Sunday to ask for the rest". A plan can now say someone owes you all or half of spends it found, count money in as someone paying you back, tell you what one person or everyone owes you, and add a task or a note. As before, every change is previewed, written only when you tap **Do it**, and undone with one Undo; the AI sees only people's names, never your entries or amounts. Before writing, each new share is checked against the entry as it is now; a bank credit that matches a repayment you already recorded by hand is left for Needs you to merge, so it isn't counted twice; and Undo leaves alone anything you've edited since.
+
 ## [1.6.1] — 2026-11-24
 
 A security patch: the Content-Security-Policy that shipped report-only in

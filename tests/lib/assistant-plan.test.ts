@@ -350,3 +350,181 @@ describe('runPlan — safety and edges (review follow-ups)', () => {
     expect(p?.steps[0]).toEqual({ id: 's1', op: 'find_money', where: { direction: 'out', category: 'Food' } })
   })
 })
+
+describe('runPlan — stage 3: people, tasks and notes', () => {
+  const people = [{ id: 'p-arun', name: 'Arun' }, { id: 'p-priya', name: 'Priya' }, { id: 'p-old', name: 'Ravi', is_archived: 1 }]
+  let n = 0
+  const ids = () => `new-${++n}`
+  const c3 = (over: Partial<PlanContext> = {}) => ctx({ people, newId: ids, ...over })
+
+  it('paid_for: the person owes all of each found spend, as new shares', () => {
+    n = 0
+    const run = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { text_any: ['swiggy'], period: THIS_MONTH } },
+      { id: 's2', op: 'paid_for', entries: '$s1', person: 'priya' },
+      { id: 's3', op: 'say', text: '{s2.summary}' },
+    ]), c3())
+    expect(run.problems).toEqual([])
+    expect(run.writes[0]).toMatchObject({ label: 'Priya owes all of 1 entry', changes: [] })
+    expect(run.writes[0].creates).toEqual([{
+      kind: 'expense_share', entityId: 'new-1',
+      payload: { money_entry_id: 'e-swiggy', person_id: 'p-priya', amount: 30000, settled_at: null, settled_account_id: null, note: null },
+    }])
+    expect(run.reply).toBe('Priya owes you ₹300 for 1 entry')
+  })
+
+  it('paid_for half, around shares that already exist, and later totals see the new share', () => {
+    const shares: ShareLike[] = [{ id: 'old', money_entry_id: 'e-zomato', person_id: 'p-arun', amount: 5000 }]
+    const run = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { text_any: ['zomato'] } },
+      { id: 's2', op: 'paid_for', entries: '$s1', person: 'Priya', portion: 'half' },
+      { id: 's3', op: 'total', of: '$s1' },
+      { id: 's4', op: 'say', text: '{s3.total}' },
+    ]), c3({ shares }))
+    expect(run.writes[0].creates[0].payload).toMatchObject({ amount: 10000 })   // half of ₹200
+    expect(run.reply).toBe('₹50')   // ₹200 − Arun's ₹50 − Priya's ₹100
+  })
+
+  it('paid_for skips spends the person already owes on, and refuses unknown or archived people', () => {
+    const shares: ShareLike[] = [{ id: 'old', money_entry_id: 'e-swiggy', person_id: 'p-priya', amount: 30000 }]
+    const again = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { text_any: ['swiggy'], period: THIS_MONTH } },
+      { id: 's2', op: 'paid_for', entries: '$s1', person: 'Priya' },
+      { id: 's3', op: 'say', text: '{s2.summary}' },
+    ]), c3({ shares }))
+    expect(again.writes).toEqual([])
+    expect(again.reply).toBe('Nothing to change: Priya already owes on these')
+    for (const name of ['Meera', 'Ravi']) {
+      const run = runPlan(plan([
+        { id: 's1', op: 'find_money', where: { text_any: ['swiggy'] } },
+        { id: 's2', op: 'paid_for', entries: '$s1', person: name },
+      ]), c3())
+      expect(run.problems).toEqual([`There’s no person called “${name}”. Add them on the People page first.`])
+    }
+  })
+
+  it('mark_repayment: found money in becomes that person paying you back, and owed sees it', () => {
+    const credit = row({ id: 'c-arun', direction: 'in', amount: 20000, merchant: 'ARUN KUMAR S', source: 'email' })
+    const shares: ShareLike[] = [{ id: 'sh', money_entry_id: 'e-uber', person_id: 'p-arun', amount: 25000 }]
+    const run = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { direction: 'in', text_any: ['arun'] } },
+      { id: 's2', op: 'mark_repayment', entries: '$s1', person: 'Arun' },
+      { id: 's3', op: 'owed', person: 'Arun' },
+      { id: 's4', op: 'say', text: '{s2.summary}. {s3.summary}.' },
+    ]), c3({ entries: [uber, credit], shares }))
+    expect(run.writes[0]).toMatchObject({ label: 'Count 1 credit as Arun paying you back' })
+    expect(run.writes[0].changes).toEqual([{ entryId: 'c-arun', field: 'settles_person_id', from: null, to: 'p-arun' }])
+    expect(run.reply).toBe('Counted 1 credit as Arun paying you back. Arun owes you ₹50.')
+  })
+
+  it('mark_repayment only takes money in', () => {
+    const run = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { text_any: ['swiggy'] } },
+      { id: 's2', op: 'mark_repayment', entries: '$s1', person: 'Arun' },
+    ]), c3())
+    expect(run.problems).toEqual(['A repayment is money coming in: find it with direction "in".'])
+  })
+
+  it('owed: one person, or everyone, in the primary currency', () => {
+    const shares: ShareLike[] = [
+      { id: 'a', money_entry_id: 'e-uber', person_id: 'p-arun', amount: 25000 },
+      { id: 'b', money_entry_id: 'e-zomato', person_id: 'p-priya', amount: 5000 },
+    ]
+    const run = runPlan(plan([
+      { id: 's1', op: 'owed' },
+      { id: 's2', op: 'owed', person: 'Priya' },
+      { id: 's3', op: 'owed', person: 'Arun' },
+      { id: 's4', op: 'say', text: '{s1.summary} | {s2.total} | {s3.summary}' },
+    ]), c3({ shares, entries: [swiggy, zomato, swiggyOld, uber, salary] }))
+    expect(run.reply).toBe('People owe you ₹300: Arun ₹250, Priya ₹50 | ₹50 | Arun owes you ₹250')
+    const none = runPlan(plan([{ id: 's1', op: 'owed' }]), c3())
+    expect(none.reply).toBe('Nobody owes you anything')
+  })
+
+  it('create_task and create_note are previewed like any change', () => {
+    n = 0
+    const run = runPlan(plan([
+      { id: 's1', op: 'create_task', title: 'Ask Arun about the rent', due: '2026-11-29T04:30:00.000Z' },
+      { id: 's2', op: 'create_note', body: 'Priya pays the dinner back next week', title: 'Dinner' },
+      { id: 's3', op: 'say', text: '{s1.summary}. {s2.summary}.' },
+    ]), c3())
+    expect(run.writes.map(w => w.label)).toEqual(['Add task “Ask Arun about the rent”, due 29 Nov 2026', 'Save note “Dinner”'])
+    expect(run.writes[0].creates[0]).toEqual({
+      kind: 'task', entityId: 'new-1',
+      payload: { title: 'Ask Arun about the rent', due_at: '2026-11-29T04:30:00.000Z', priority: 'medium', completed_at: null, source: 'voice', raw_input: null, tags: [] },
+    })
+    expect(run.writes[1].creates[0]).toEqual({
+      kind: 'note', entityId: 'new-2',
+      payload: { title: 'Dinner', body: 'Priya pays the dinner back next week', tags: [], occurred_at: NOW, source: 'voice' },
+    })
+    expect(run.reply).toBe('Added task “Ask Arun about the rent”. Saved note “Dinner”.')
+  })
+
+  it('mark_repayment leaves a credit that matches a repayment recorded by hand, so it is not counted twice', () => {
+    const byHand = row({ id: 'r-hand', direction: 'in', amount: 20000, description: 'Arun paid me back', source: 'voice', settles_person_id: 'p-arun', occurred_at: '2026-11-20T10:00:00.000Z' })
+    const credit = row({ id: 'c-arun', direction: 'in', amount: 20000, merchant: 'ARUN KUMAR S', source: 'email', occurred_at: '2026-11-21T10:00:00.000Z' })
+    const run = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { direction: 'in', text_any: ['arun'] } },
+      { id: 's2', op: 'mark_repayment', entries: '$s1', person: 'Arun' },
+      { id: 's3', op: 'say', text: '{s2.summary}' },
+    ]), c3({ entries: [byHand, credit] }))
+    expect(run.writes).toEqual([])
+    expect(run.reply).toBe('Nothing to change: 1 credit matches a repayment you recorded by hand; merge it in Needs you')
+  })
+
+  it('paid_for needs money going out, and says when nothing is left to share', () => {
+    const wrong = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { direction: 'in', text_any: ['salary'] } },
+      { id: 's2', op: 'paid_for', entries: '$s1', person: 'Priya' },
+    ]), c3())
+    expect(wrong.problems).toEqual(['Paying for someone is money going out: find it with direction "out".'])
+    const full: ShareLike[] = [{ id: 'old', money_entry_id: 'e-uber', person_id: 'p-arun', amount: 25000 }]
+    const none = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { text_any: ['uber'] } },
+      { id: 's2', op: 'paid_for', entries: '$s1', person: 'Priya' },
+      { id: 's3', op: 'say', text: '{s2.summary}' },
+    ]), c3({ shares: full }))
+    expect(none.reply).toBe('Nothing to change: nothing left to share on these')
+  })
+
+  it('paid_for keeps shares in the entry currency and converts only the reply', () => {
+    n = 0
+    const usd = row({ id: 'e-usd', amount: 1001, currency: 'USD', merchant: 'AWS' })
+    const run = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { text_any: ['aws'] } },
+      { id: 's2', op: 'paid_for', entries: '$s1', person: 'Arun', portion: 'half' },
+      { id: 's3', op: 'say', text: '{s2.summary}' },
+    ]), c3({ entries: [usd], toPrimary: (a, c) => (c === 'USD' ? a * 80 : a) }))
+    expect(run.writes[0].creates[0].payload).toMatchObject({ amount: 500 })   // half of $10.01, rounded down
+    expect(run.reply).toBe('Arun owes you ₹400 for 1 entry')
+  })
+
+  it('owed never answers for a deleted person who shares a live person’s name', () => {
+    const twinPeople = [{ id: 'p-gone', name: 'Arun', deleted_at: '2026-11-01T00:00:00.000Z' }, { id: 'p-arun', name: 'Arun' }]
+    const shares: ShareLike[] = [{ id: 'a', money_entry_id: 'e-uber', person_id: 'p-arun', amount: 25000 }]
+    const run = runPlan(plan([
+      { id: 's1', op: 'owed', person: 'arun' },
+      { id: 's2', op: 'say', text: '{s1.summary}' },
+    ]), c3({ people: twinPeople, shares, entries: [uber] }))
+    expect(run.reply).toBe('Arun owes you ₹250')
+  })
+
+  it('a task counts as a change step: a fourth one is refused', () => {
+    expect(() => plan([
+      { id: 's1', op: 'find_money', where: { text_any: ['swiggy'] } },
+      { id: 's2', op: 'add_tag', entries: '$s1', tag: 'a' },
+      { id: 's3', op: 'add_tag', entries: '$s1', tag: 'b' },
+      { id: 's4', op: 'add_tag', entries: '$s1', tag: 'c' },
+      { id: 's5', op: 'create_task', title: 'One more' },
+    ])).toThrow()
+  })
+
+  it('new shares count toward the whole-plan change cap', () => {
+    const many = Array.from({ length: PLAN_MAX_CHANGES + 1 }, (_, i) => row({ id: `m${i}`, amount: 100, merchant: 'SWIGGY' }))
+    const run = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { text_any: ['swiggy'] } },
+      { id: 's2', op: 'paid_for', entries: '$s1', person: 'Arun' },
+    ]), c3({ entries: many }))
+    expect(run.problems[0]).toMatch(/^That would make 201 changes/)
+  })
+})

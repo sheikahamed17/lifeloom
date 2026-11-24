@@ -83,6 +83,9 @@ User: "tag all my zomato orders this month as work"                     → {"in
 User: "put the needs you imports from amazon under shopping"            → {"intent":"assistant_plan","confidence":0.92}
 User: "how much on swiggy this month and how does that compare to my food budget" → {"intent":"assistant_plan","confidence":0.9}
 User: "how much did I spend on swiggy this month"                       → {"intent":"query_money","confidence":0.94}
+User: "friday's dinner was for priya, she owes all of it"               → {"intent":"assistant_plan","confidence":0.92}
+User: "the credits from arun this week are him paying me back"          → {"intent":"assistant_plan","confidence":0.91}
+User: "how much do people owe me, and remind me to ask arun on sunday"  → {"intent":"assistant_plan","confidence":0.9}
 
 Examples (budgets):
 User: "set a budget for food 8000"    → {"intent":"set_budget","confidence":0.96}
@@ -114,5 +117,7 @@ Tie-breakers:
 - A plain income phrase with no person who owed the user ("got salary", "refund received") → log_money, NOT settle_share.
 - ONE money question ("how much on food last week", "breakdown this month") → query_money, NOT assistant_plan. Two or more money requests joined by "and"/"then" in one message, or any request to change MANY EXISTING entries (all / every / everything / the imports from X) → assistant_plan.
 - Logging ONE new purchase ("swiggy 450 for dinner") → log_money, even though it names a merchant. assistant_plan is for entries that ALREADY exist.
+- An EXISTING spend that was for someone else ("friday's dinner was for priya", "the uber rides were for arun"), or existing credits that were someone paying back ("those credits from arun are repayments") → assistant_plan. A brand-new "<person> paid me N" stays settle_share, and "rent 20000 split with Arun" (a new entry) stays log_money.
+- A single reminder ("remind me to call mom at 6") stays log_task; a reminder JOINED to a money request ("…and remind me to ask Arun on Sunday") → assistant_plan.
 - If the message states a NEW amount being spent or received (a number for something that just happened: "swiggy 450 and tag it work", "coffee 120 and lunch 240", "spent 80 on chai and how much on food this week") → log_money, NOT assistant_plan. assistant_plan never logs new entries.
 `

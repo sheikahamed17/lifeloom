@@ -228,6 +228,7 @@ export async function POST(req: Request) {
         text: parsed.data.text,
         categories: parsed.data.categories.map(c => ({ name: c.name, kind: c.kind })),
         accounts: parsed.data.accounts.map(a => a.name),
+        people: parsed.data.people.map(p => p.name),
         history: parsed.data.history,
         nowIso,
         userTz: prefs.tz,

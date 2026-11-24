@@ -211,6 +211,7 @@ export async function POST(req: Request) {
             text: transcript,
             categories: cats.map(c => ({ name: c.name, kind: c.kind as 'spend' | 'income' })),
             accounts: accountNames,
+            people: people.map(p => p.name),
             nowIso,
             userTz: prefs.tz,
           }).catch(err => { console.error('assistant_plan', err); return null })

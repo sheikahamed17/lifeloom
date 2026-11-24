@@ -87,3 +87,12 @@ describe('demo plan example', () => {
     expect(isAssistantPlan(res?.payload)).toBe(true)
   })
 })
+
+describe('demo stage-3 plan example', () => {
+  it('returns a runnable plan with a reminder on the coming Sunday', () => {
+    const res = cannedAgentResponse('BookNook was for Arun, he owes all of it, and remind me to ask him on Sunday', [], '2026-11-24T06:00:00.000Z')
+    expect(isAssistantPlan(res?.payload)).toBe(true)
+    const steps = (res?.payload as { steps: Array<{ op: string; due?: string }> }).steps
+    expect(steps.find(s => s.op === 'create_task')?.due).toBe('2026-11-29T03:30:00.000Z')   // Tue 24 → Sun 29, 09:00 IST
+  })
+})

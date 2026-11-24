@@ -9,11 +9,19 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+## [1.7.1] — 2026-11-24
+
+Small fixes to the assistant's plans after 1.7.0. No migration.
+
 ### Fixed
+- **Assistant:** "the credits from Arun this week are him paying me back" now opens a plan that marks those credits, instead of starting a new repayment. A repayment is recorded directly only when you state a new amount ("Arun paid me 300").
 - **Assistant plans:** tasks and notes a plan adds are marked as typed or spoken to match how you asked (they were always marked spoken).
 - **Assistant plans:** when other people's shares leave less than half of a spend, the preview says the person owes "part of" it instead of "half".
 - **Assistant plans:** a due date or period that the AI writes with a timezone offset ("09:00+05:30") is converted to UTC instead of failing the whole plan.
 - **Assistant plans:** the code that writes and undoes a plan moved out of the answer card into `src/lib/plan-write.ts`, which now has tests (skipping, sync between batches, going offline, a write failing part way, Undo leaving edited records alone).
+
+### Changed
+- **Router eval (`pnpm eval:router`):** its time limit grows with the number of cases (a fixed 7 minutes ran out), `ROUTER_EVAL_FILTER=<regex>` re-runs only matching cases, and `ROUTER_EVAL_REPORT=<file>` saves the per-case report. Useful on Groq's free tier, where a full run uses most of a day's tokens.
 
 ## [1.7.0] — 2026-11-24
 
@@ -225,7 +233,8 @@ See the [v1.1.0 release notes](https://github.com/sheikahamed17/lifeloom/release
 First stable release — the clean starting line.
 See the [v1.0.0 release notes](https://github.com/sheikahamed17/lifeloom/releases/tag/v1.0.0).
 
-[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.0...main
+[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.1...main
+[1.7.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.5.0...v1.6.0

@@ -9,6 +9,14 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-11-24
+
+**The assistant now understands the people you pay for.** One sentence can say
+that a dinner was for Priya, that this week's credits from Arun are him paying
+you back, ask what everyone owes you, and add a reminder or a note, all in one
+plan. As in 1.6.0, every change is previewed and written only when you tap
+**Do it**, and one Undo puts it all back. No migration.
+
 ### Added
 - **The assistant now handles people, reminders and notes.** In one sentence: "Friday’s dinner at Toit was for Priya, she owes all of it. How much does she owe me now?", or "the credits from Arun this week are him paying me back, and remind me on Sunday to ask for the rest". A plan can now say someone owes you all or half of spends it found, count money in as someone paying you back, tell you what one person or everyone owes you, and add a task or a note. As before, every change is previewed, written only when you tap **Do it**, and undone with one Undo; the AI sees only people's names, never your entries or amounts. Before writing, each new share is checked against the entry as it is now; a bank credit that matches a repayment you already recorded by hand is left for Needs you to merge, so it isn't counted twice; and Undo leaves alone anything you've edited since.
 
@@ -211,7 +219,8 @@ See the [v1.1.0 release notes](https://github.com/sheikahamed17/lifeloom/release
 First stable release — the clean starting line.
 See the [v1.0.0 release notes](https://github.com/sheikahamed17/lifeloom/releases/tag/v1.0.0).
 
-[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.1...main
+[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.0...main
+[1.7.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.4.0...v1.5.0

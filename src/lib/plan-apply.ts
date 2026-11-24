@@ -43,7 +43,7 @@ export function undoWrite(applied: PlanChange, row: MoneyEntryRow | undefined): 
   return { [applied.field]: applied.from }
 }
 
-type LiveShare = { person_id: string; amount: number; deleted_at?: string | null }
+export type LiveShare = { person_id: string; amount: number; deleted_at?: string | null }
 
 /**
  * Whether a record the plan creates can still be written. A share needs its

@@ -219,6 +219,7 @@ export const ROUTER_EVAL_CASES: EvalCase[] = [
   // ── assistant_plan, stage 3: people, tasks, notes ──
   { utterance: "friday's dinner was for priya, she owes all of it", expected: 'assistant_plan' },
   { utterance: 'the credits from arun this week are him paying me back', expected: 'assistant_plan' },
+  { utterance: 'those transfers from priya last month were her paying me back', expected: 'assistant_plan', note: 'existing credits, no amount: not settle_share' },
   { utterance: 'how much do people owe me, and remind me to ask arun on sunday', expected: 'assistant_plan' },
   { utterance: 'remind me to call mom at 6', expected: 'log_task', note: 'a single reminder keeps its fast path' },
   { utterance: 'remind me to ask arun for the 500 he owes me', expected: 'log_task', note: 'a reminder about money is still one reminder' },

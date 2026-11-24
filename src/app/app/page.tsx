@@ -112,6 +112,7 @@ function AppPageInner() {
   const [queryPlan, setQueryPlan] = useState<QueryPlan | null>(null)
   // Several things at once (or a change to many entries): run on the device, previewed before any change.
   const [assistantPlan, setAssistantPlan] = useState<AssistantPlanPayload | null>(null)
+  const [planSource, setPlanSource] = useState<'voice' | 'manual'>('manual')
   // Bumped for every plan that arrives, so repeating the same sentence runs a fresh card.
   const [planNonce, setPlanNonce] = useState(0)
   const [querySource, setQuerySource] = useState<'voice' | 'text' | null>(null)
@@ -360,10 +361,11 @@ function AppPageInner() {
   }
 
   // A plan arrived (typed or spoken): it replaces whatever answer was showing.
-  function showPlan(plan: AssistantPlanPayload) {
+  function showPlan(plan: AssistantPlanPayload, source: 'voice' | 'manual') {
     dismissQuery()
     setShowHelp(false)
     setAssistantPlan(plan)
+    setPlanSource(source)
     setPlanNonce(n => n + 1)
   }
   function dismissPlan() {
@@ -414,7 +416,7 @@ function AppPageInner() {
       }
       const plan = toAssistantPlan(data.payload)
       if (plan) {
-        showPlan(plan)
+        showPlan(plan, 'manual')
         setText('')
         return
       }
@@ -968,7 +970,7 @@ function AppPageInner() {
                         setText(transcript)
                         setCaptureNotice('unplaced')
                       } else if (toAssistantPlan(payload)) {
-                        showPlan(toAssistantPlan(payload)!)
+                        showPlan(toAssistantPlan(payload)!, 'voice')
                       } else if (isQueryPlan(payload)) {
                         setQueryPlan(payload)
                         setQuerySource('voice')
@@ -1050,7 +1052,7 @@ function AppPageInner() {
               )}
 
               {assistantPlan && (
-                <PlanAnswerCard key={planNonce} userId={user.id} plan={assistantPlan} onDismiss={dismissPlan} />
+                <PlanAnswerCard key={planNonce} userId={user.id} plan={assistantPlan} source={planSource} onDismiss={dismissPlan} />
               )}
               {queryPlan && queryPlan.kind === 'query_money' && (
                 <QueryAnswerCard userId={user.id} plan={queryPlan} onResult={handleAnswerResult} onDismiss={dismissQuery} />

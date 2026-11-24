@@ -447,7 +447,7 @@ describe('runPlan — stage 3: people, tasks and notes', () => {
       { id: 's1', op: 'create_task', title: 'Ask Arun about the rent', due: '2026-11-29T04:30:00.000Z' },
       { id: 's2', op: 'create_note', body: 'Priya pays the dinner back next week', title: 'Dinner' },
       { id: 's3', op: 'say', text: '{s1.summary}. {s2.summary}.' },
-    ]), c3())
+    ]), c3({ source: 'voice' }))
     expect(run.writes.map(w => w.label)).toEqual(['Add task “Ask Arun about the rent”, due 29 Nov 2026', 'Save note “Dinner”'])
     expect(run.writes[0].creates[0]).toEqual({
       kind: 'task', entityId: 'new-1',
@@ -517,6 +517,32 @@ describe('runPlan — stage 3: people, tasks and notes', () => {
       { id: 's4', op: 'add_tag', entries: '$s1', tag: 'c' },
       { id: 's5', op: 'create_task', title: 'One more' },
     ])).toThrow()
+  })
+
+  it('typed requests mark new tasks and notes manual (the default)', () => {
+    const run = runPlan(plan([
+      { id: 's1', op: 'create_task', title: 'Call the bank' },
+      { id: 's2', op: 'create_note', body: 'Bank said Tuesday' },
+    ]), c3())
+    expect(run.writes.map(w => (w.creates[0].payload as { source: string }).source)).toEqual(['manual', 'manual'])
+  })
+
+  it('a due time with an offset is accepted and stored as UTC, not a rejected plan', () => {
+    const p = plan([{ id: 's1', op: 'create_task', title: 'Ask Arun', due: '2026-11-29T09:00:00+05:30' }])
+    expect(p.steps[0]).toMatchObject({ due: '2026-11-29T03:30:00.000Z' })
+    const withPeriod = plan([{ id: 's1', op: 'find_money', where: { period: { from: '2026-11-01T00:00:00+05:30', to: '2026-12-01T00:00:00+05:30', label: 'November' } } }])
+    expect(withPeriod.steps[0]).toMatchObject({ where: { period: { from: '2026-10-31T18:30:00.000Z', to: '2026-11-30T18:30:00.000Z' } } })
+    expect(() => plan([{ id: 's1', op: 'create_task', title: 'x', due: 'next sunday' }])).toThrow()
+  })
+
+  it('paid_for says "part of" when other shares leave less than asked', () => {
+    const shares: ShareLike[] = [{ id: 'old', money_entry_id: 'e-zomato', person_id: 'p-arun', amount: 15000 }]
+    const run = runPlan(plan([
+      { id: 's1', op: 'find_money', where: { text_any: ['zomato'] } },
+      { id: 's2', op: 'paid_for', entries: '$s1', person: 'Priya', portion: 'half' },
+    ]), c3({ shares }))
+    expect(run.writes[0].label).toBe('Priya owes part of 1 entry')
+    expect(run.writes[0].creates[0].payload).toMatchObject({ amount: 5000 })   // ₹200 − Arun's ₹150 leaves ₹50, under half
   })
 
   it('new shares count toward the whole-plan change cap', () => {

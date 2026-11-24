@@ -6,7 +6,7 @@ Intents:
 - "log_learning"   — the user is RECORDING a fact or insight they have ALREADY learned ("I learned that…", "TIL…", "learned from…"). NOT a future intention to learn, and NOT a question about past learnings.
 - "log_note"       — the user is RECORDING a plain fact, statement, or reminder-to-self they want to save verbatim ("note that…", "jot down…", "make a note: …"). NOT a learning insight, and NOT a future action to remind themselves about.
 - "set_budget"     — the user is setting/updating a monthly spending budget for a category ("set a budget for food 8000", "budget 5000 for groceries", "cap transport at 3000")
-- "settle_share"   — SOMEONE ELSE paid the user back their share of an expense the user had covered ("Arun paid me 10000", "got 10k back from Arun for rent", "Priya transferred her share"). The user RECEIVES money that was owed to them.
+- "settle_share"   — SOMEONE ELSE paid the user back their share of an expense the user had covered ("Arun paid me 10000", "got 10k back from Arun for rent", "Priya transferred her share"). The user RECEIVES money that was owed to them. It always states a NEW amount. Talk about credits ALREADY in their list, with no amount ("the credits from Arun this week are him paying me back", "those transfers from Priya were repayments"), is NOT settle_share: it is assistant_plan.
 - "query_money"    — asking about their money transactions (how much, last week, by category)
 - "query_task"     — asking about their tasks (what's due today, show me my tasks)
 - "query_learning" — asking about things they have learned (what did I learn about X, show my learnings)
@@ -112,7 +112,7 @@ Tie-breakers:
 - "remind me <question>" ("remind me what I learned about X", "remind me what's due") → the matching query intent (query_learning / query_task / query_money), NOT log_task.
 - "set/create a budget for X" / "budget N for X" / "cap X at N" (defining a limit) → set_budget, NOT log_money (no purchase happened) and NOT query_money.
 - "how much did I spend on X" / "what's my X budget" → query_money / chat, NOT set_budget (no amount being set).
-- "<person> paid me N" / "got N back from <person>" / "<person> settled up" / "<person> transferred (their) share" (money coming BACK from someone who owed it) → settle_share, NOT log_money.
+- "<person> paid me N" / "got N back from <person>" / "<person> settled up" / "<person> transferred (their) share" (money coming BACK from someone who owed it, with an amount) → settle_share, NOT log_money. "the credits / payments / transfers from <person>" (existing entries, no amount) → assistant_plan, NOT settle_share.
 - "paid <person> N" / "gave <person> N" (the user paying someone) → log_money, NOT settle_share. "<amount> split with <person>" / "shared with <people>" (the user paid, others owe) → log_money.
 - A plain income phrase with no person who owed the user ("got salary", "refund received") → log_money, NOT settle_share.
 - ONE money question ("how much on food last week", "breakdown this month") → query_money, NOT assistant_plan. Two or more money requests joined by "and"/"then" in one message, or any request to change MANY EXISTING entries (all / every / everything / the imports from X) → assistant_plan.

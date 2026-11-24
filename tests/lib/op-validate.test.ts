@@ -65,6 +65,12 @@ describe('validateOpPayload — other kinds', () => {
     expect(validateOpPayload(op('note', { body: 'x'.repeat(OP_PAYLOAD_MAX_BYTES) }, 'update'))).toMatch(/too large/)
   })
 
+  it("accepts a category's always-file merchants as text or null, and nothing else", () => {
+    expect(validateOpPayload(op('category', { match_merchants: '["INDBAZAAR"]' }, 'update'))).toBeNull()
+    expect(validateOpPayload(op('category', { match_merchants: null }, 'update'))).toBeNull()
+    expect(validateOpPayload(op('category', { match_merchants: ['INDBAZAAR'] }, 'update'))).toMatch(/must be text/)
+  })
+
   it('kinds with no numeric rules pass (habit, journal, widget…)', () => {
     expect(validateOpPayload(op('habit', { name: 'Run', schedule: 'daily' }))).toBeNull()
   })

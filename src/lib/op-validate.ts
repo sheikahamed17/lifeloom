@@ -22,6 +22,7 @@ type Rule =
   | { type: 'currency' }
   | { type: 'date'; nullable?: boolean }
   | { type: 'strings' }
+  | { type: 'text'; nullable?: boolean }
 
 const int = (min?: number, nullable = false): Rule => ({ type: 'int', min, nullable })
 const date = (nullable = false): Rule => ({ type: 'date', nullable })
@@ -47,7 +48,8 @@ const RULES: Partial<Record<Op['entity_kind'], Record<string, Rule>>> = {
   note: { occurred_at: date(), tags: TAGS },
   journal: { occurred_at: date() },
   insight: { starts_at: date(), ends_at: date() },
-  category: { sort_order: int(0) },
+  // match_merchants is JSON text that ingest parses: a non-string would break the projection.
+  category: { sort_order: int(0), match_merchants: { type: 'text', nullable: true } },
   widget: { sort_order: int(0) },
 }
 
@@ -68,6 +70,8 @@ function check(field: string, value: unknown, rule: Rule): string | null {
       return typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? null : `${field} must be a date`
     case 'strings':
       return Array.isArray(value) && value.length <= 50 && value.every(t => typeof t === 'string') ? null : `${field} must be a list of text`
+    case 'text':
+      return typeof value === 'string' ? null : `${field} must be text`
   }
 }
 

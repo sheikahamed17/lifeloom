@@ -9,6 +9,8 @@ import { ExpenseSharePayloadSchema } from '@/lib/op-schemas/expense-share'
 import { suggestPayer } from '@/lib/people-match'
 import { reviewQueue } from '@/lib/review-queue'
 import { categorySuggester, reviewRows } from '@/lib/category-suggest'
+import { ruleCategory, type RuleCategory } from '@/lib/category-rules'
+import { CategoryPayloadSchema } from '@/lib/op-schemas/category'
 import type { CategoryRow, MoneyEntryRow } from '@/lib/dexie'
 
 // The demo must show what the real app would do with this data — so the seeded
@@ -71,6 +73,14 @@ describe('demo seed — account auto-pick showcase', () => {
     const group = rows.find(r => r.kind === 'group')
     expect(group?.kind === 'group' && group.items.map(i => i.entry.merchant)).toEqual(['FRESH BASKET', 'FRESH BASKET'])
     expect(group?.kind === 'group' && group.suggestion.id).toBe('demo-cat-groceries')
+  })
+
+  it('seeds one valid "always file" rule: METROTRANSIT under Transport', () => {
+    const categories = seeds.filter(s => s.kind === 'category')
+    for (const s of categories) expect(CategoryPayloadSchema.safeParse(s.payload).success).toBe(true)
+    const rows = categories.map(s => ({ ...s.payload, id: s.id }) as unknown as RuleCategory)
+    expect(ruleCategory('METROTRANSIT', 'out', rows)?.id).toBe('demo-cat-transport')
+    expect(categories.filter(s => s.payload.match_merchants)).toHaveLength(1)
   })
 
   it('stars Everyday Bank as the default account', () => {

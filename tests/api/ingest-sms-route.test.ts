@@ -7,6 +7,7 @@ let prefsRow: Row | null = null
 const opLog: Row[] = []
 const pushRows: Row[] = []
 let accountsRows: Row[] = []
+let categoriesRows: Row[] = []
 
 function makeFakeDb() {
   return {
@@ -41,6 +42,8 @@ function makeFakeDb() {
             }
             return result
           }
+          // The route narrows in SQL; ruleCategory re-checks archived/deleted, so all rows are returned.
+          if (table === 'categories') return categoriesRows.filter(r => r.user_id === U)
           return []
         },
       }
@@ -98,6 +101,7 @@ describe('POST /api/ingest/sms', () => {
     opLog.length = 0
     pushRows.length = 0
     accountsRows.length = 0
+    categoriesRows = []
     parseSmsMock.mockReset()
     sendPushMock.mockClear()
     currentFakeDb = makeFakeDb()
@@ -318,5 +322,45 @@ describe('POST /api/ingest/sms', () => {
     await POST(reqS(goodToken, 'Rs 5872.00 debited at SHOP'))
     const payload = JSON.parse(String(opLog[0].payload)) as { account_id?: unknown }
     expect(payload.account_id).toBeNull()
+  })
+  describe('category rules ("Always file X under Y")', () => {
+    const groceries = { id: 'c-groc', user_id: U, name: 'Groceries', kind: 'spend', sort_order: 0, is_archived: 0, deleted_at: null, match_merchants: '["INDBAZAAR"]' }
+
+    it('files an alert from a merchant with a rule, and the push says where', async () => {
+      categoriesRows = [groceries]
+      parseSmsMock.mockResolvedValue({ is_transaction: true, amount: 61000, currency: 'INR', direction: 'out', merchant: 'IND BAZAAR' })
+      await POST(reqS(goodToken, 'Rs.610 spent at IND BAZAAR', 'email'))
+      const payload = JSON.parse(String(opLog[0].payload)) as { category_id?: unknown }
+      expect(payload.category_id).toBe('c-groc')
+      expect(pushRows[0].body).toBe('Filed under Groceries')
+    })
+
+    it('leaves it unfiled for another merchant, for money in, or when the category is archived', async () => {
+      categoriesRows = [groceries]
+      parseSmsMock.mockResolvedValue({ is_transaction: true, amount: 61000, currency: 'INR', direction: 'out', merchant: 'DMART' })
+      await POST(reqS(goodToken, 'Rs.610 spent at DMART'))
+      parseSmsMock.mockResolvedValue({ is_transaction: true, amount: 61000, currency: 'INR', direction: 'in', merchant: 'INDBAZAAR' })
+      await POST(reqS(goodToken, 'Rs.610 refund from INDBAZAAR'))
+      categoriesRows = [{ ...groceries, is_archived: 1 }]
+      parseSmsMock.mockResolvedValue({ is_transaction: true, amount: 61000, currency: 'INR', direction: 'out', merchant: 'INDBAZAAR' })
+      await POST(reqS(goodToken, 'Rs.610 spent at INDBAZAAR'))
+      expect(opLog.map(o => (JSON.parse(String(o.payload)) as { category_id: unknown }).category_id)).toEqual([null, null, null])
+      expect(pushRows.map(r => r.body)).toEqual(['Tap to set a category', 'Tap to set a category', 'Tap to set a category'])
+    })
+
+    it('still records the entry, unfiled, when the rule lookup fails', async () => {
+      const db = makeFakeDb()
+      const inner = db.selectFrom
+      db.selectFrom = (t: string) => {
+        if (t !== 'categories') return inner(t)
+        const b: any = { where: () => b, select: () => b, execute: async () => { throw new Error('D1 down') } }
+        return b
+      }
+      currentFakeDb = db
+      parseSmsMock.mockResolvedValue({ is_transaction: true, amount: 61000, currency: 'INR', direction: 'out', merchant: 'INDBAZAAR' })
+      const res = await POST(reqS(goodToken, 'Rs.610 spent at INDBAZAAR rule-down'))
+      expect((await res.json() as { added: boolean }).added).toBe(true)
+      expect((JSON.parse(String(opLog[0].payload)) as { category_id: unknown }).category_id).toBeNull()
+    })
   })
 })

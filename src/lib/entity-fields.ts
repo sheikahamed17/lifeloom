@@ -13,7 +13,7 @@ export const RECURRING_FIELDS = [
 ] as const
 
 export const CATEGORY_FIELDS = [
-  'name', 'kind', 'icon', 'color', 'sort_order', 'is_archived',
+  'name', 'kind', 'icon', 'color', 'sort_order', 'is_archived', 'match_merchants',
 ] as const
 
 export const TASK_FIELDS = [

@@ -65,6 +65,7 @@ export type CategoryRow = {
   color: string | null
   sort_order: number
   is_archived: number
+  match_merchants?: string | null   // JSON array of merchants filed here automatically
   field_hlcs: Record<string, string>
   deleted_at: string | null
   created_at: string

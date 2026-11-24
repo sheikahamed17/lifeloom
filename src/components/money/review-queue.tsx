@@ -19,7 +19,8 @@ import { usePeople } from '@/hooks/use-people'
 import { useAllPeople } from '@/hooks/use-all-people'
 import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { useAllCategories } from '@/hooks/use-all-categories'
-import { categorySuggester, reviewRows, type ReviewRow } from '@/lib/category-suggest'
+import { categorySuggester, merchantKey, reviewRows, type ReviewRow } from '@/lib/category-suggest'
+import { ruleCategory } from '@/lib/category-rules'
 import { amountInputText, checkPaidFor, type PaidForProblem } from '@/lib/paid-for'
 import { matchNames, suggestPayer } from '@/lib/people-match'
 import { owedByPerson, owesAndHolds, recordedTwin } from '@/lib/shares'
@@ -38,6 +39,8 @@ type Pick = {
   paidFor: ShareDraftRow[]
   /** Set → this entry is a repayment with that person (money in from them, or theirs given back). */
   repayment: RepaymentPick | null
+  /** "Always file <merchant> under <category>": the rule is turned on with the category. */
+  always?: boolean
 }
 
 /** Someone you hold money for, in one currency (they paid you before you spent it). */
@@ -53,10 +56,14 @@ type Holder = { personId: string; name: string; amount: number }
  * category to confirm in one tap ("File as Groceries"), and several such
  * entries at one merchant share one row ("File all 5 as Groceries"). It is
  * only ever offered; nothing is filed until the owner confirms.
+ *
+ * Choosing a category can also turn on a rule, "Always file INDBAZAAR under
+ * Groceries": the other entries waiting at that merchant are filed with it, and
+ * new alerts from it are filed as they arrive (src/lib/category-rules.ts).
  */
 export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: string | null }) {
   const entries = useMoneyEntries(userId)
-  const { setCategory, fileUnder, linkCard, paidFor, markRepayment, activeAccounts } = useMoneyRowActions(userId)
+  const { setCategory, fileUnder, alwaysFile, linkCard, paidFor, markRepayment, activeAccounts } = useMoneyRowActions(userId)
   const items = useMemo(() => reviewQueue(entries, activeAccounts.length), [entries, activeAccounts.length])
   const shares = useExpenseShares(userId)
   const people = usePeople(userId)
@@ -65,13 +72,10 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
   const suggest = useMemo(() => categorySuggester(entries, allCategories), [entries, allCategories])
   // Groups of entries at one merchant the owner chose to go through one by one.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
-  const rows = useMemo(() => reviewRows(
-    items,
-    suggest,
-    // A credit that looks like someone paying you back is asked about on its own.
-    ({ entry: e }) => e.direction === 'in' && (!!suggestPayer(e.merchant, people) || !!recordedTwin(e, entries)),
-    expanded,
-  ), [items, suggest, people, entries, expanded])
+  // A credit that looks like someone paying you back is asked about on its own.
+  const keepApart = useMemo(() => ({ entry: e }: ReviewItem) =>
+    e.direction === 'in' && (!!suggestPayer(e.merchant, people) || !!recordedTwin(e, entries)), [people, entries])
+  const rows = useMemo(() => reviewRows(items, suggest, keepApart, expanded), [items, suggest, keepApart, expanded])
   // The entries shown one by one, in order: "Save and show the next one" walks these.
   const itemOrder = useMemo(() => rows.flatMap(r => r.kind === 'item' ? [r.item] : []), [rows])
   const rowIndexOf = (id: string) => rows.findIndex(r => r.kind === 'item' ? r.item.entry.id === id : r.items.some(i => i.entry.id === id))
@@ -122,16 +126,30 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
   // An entry that still needs something (say, only "paid for" was saved and it
   // has no category yet) stays open instead of being skipped past.
   async function save(item: ReviewItem, pick: Pick) {
+    const merchant = item.entry.merchant
+    const always = pick.always && pick.category && merchant ? pick.category : null
+    // With a rule, the other entries waiting at that merchant are filed too.
+    const alsoFiled = always ? sameMerchant(item) : []
+    const skip = new Set(alsoFiled.map(i => i.entry.id))
     const index = itemOrder.findIndex(i => i.entry.id === item.entry.id)
-    const next = itemOrder[index + 1]?.entry.id ?? null
+    const next = itemOrder.slice(index + 1).find(i => !skip.has(i.entry.id))?.entry.id ?? null
     if (resolves(item, pick)) {
       setOpen(next)
       if (next && rowIndexOf(next) >= SHOWN) setShowAll(true)
     }
     if (pick.repayment) await markRepayment(item.entry, pick.repayment)
+    else if (always && merchant) await alwaysFile([item.entry, ...alsoFiled.map(i => i.entry)], merchant, always.id, always.name)
     else if (pick.category) await setCategory(item.entry, pick.category.id, pick.category.name)
     if (pick.account && item.cardLast4) await linkCard(item.entry, item.cardLast4, pick.account)
     if (pick.paidFor.length > 0) await paidFor(item.entry, pick.paidFor)
+  }
+
+  // The other entries waiting at `item`'s merchant that only a category would settle
+  // (one whose card has no account yet is left to be asked about on its own).
+  function sameMerchant(item: ReviewItem): ReviewItem[] {
+    const key = merchantKey(item.entry.merchant)
+    return items.filter(i => i.entry.id !== item.entry.id && i.needsCategory && !i.cardLast4 && !keepApart(i)
+      && i.entry.direction === item.entry.direction && merchantKey(i.entry.merchant) === key)
   }
 
   const renderRow = (row: ReviewRow, index: number) => {
@@ -154,6 +172,8 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
       : needsCategory
         ? cardLast4 ? 'No category or account yet.' : suggestion ? `Usually ${suggestion.name}.` : 'No category yet.'
         : `Card •${cardLast4} has no account yet.`
+    const others = isOpen && merchantKey(e.merchant) ? sameMerchant(item) : []
+    const later = isOpen ? itemOrder.slice(itemOrder.findIndex(i => i.entry.id === e.id) + 1) : []
     // One tap files it when a category is all it needs and nothing else is being asked.
     const quick = suggestion && !cardLast4 && !suggestedName && !isOpen ? suggestion : null
     return (
@@ -192,9 +212,12 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
             people={people}
             suggestedId={suggested?.personId ?? null}
             suggestedCategory={suggestion}
+            othersWaiting={others.length}
+            currentRule={isOpen ? ruleCategory(e.merchant, e.direction, allCategories) : null}
             twin={twin?.settles_person_id ? twin : null}
             holders={e.direction === 'out' && !sharedEntryIds.has(e.id) ? (holders.get(e.currency) ?? []) : []}
-            hasNext={itemOrder.findIndex(i => i.entry.id === e.id) < itemOrder.length - 1}
+            hasNext={later.length > 0}
+            hasNextBesidesOthers={later.some(i => !others.includes(i))}
             canPayFor={e.direction === 'out' && !sharedEntryIds.has(e.id)}
             onSave={pick => void save(item, pick)}
             onClose={() => setOpen(null)}
@@ -321,7 +344,7 @@ function RadioRow({ value, selected, label, detail }: { value: string; selected:
  * of your people, never assumed); a spend can be paid for someone, or someone's
  * money you're giving back. A repayment needs no category.
  */
-function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCategory, twin, holders, hasNext, canPayFor, onSave, onClose }: {
+function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCategory, othersWaiting, currentRule, twin, holders, hasNext, hasNextBesidesOthers, canPayFor, onSave, onClose }: {
   userId: string
   item: ReviewItem
   accounts: AccountRow[]
@@ -330,11 +353,17 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
   suggestedId: string | null
   /** The category the owner's past filings at this merchant agree on: picked to start with. */
   suggestedCategory: CategoryRow | null
+  /** How many other entries at this merchant are waiting for a category ("Always" files them too). */
+  othersWaiting: number
+  /** The category that already files this merchant automatically, if any ("Always" moves it). */
+  currentRule: CategoryRow | null
   /** A repayment you recorded by hand that this credit is probably the same money as. */
   twin: MoneyEntryRow | null
   /** People you hold money for in this entry's currency (spends only). */
   holders: Holder[]
   hasNext: boolean
+  /** A later entry that "Always" would not file along with this one. */
+  hasNextBesidesOthers: boolean
   /** A spend with no shares yet: offer "Paid for someone?". */
   canPayFor: boolean
   onSave: (pick: Pick) => void
@@ -388,8 +417,13 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
     : section === 'giveBack' ? (!who ? 'payer' : null)
     : null
   const isRepayment = !!repayment
+  // "Always file <merchant> under <category>": offered for any merchant, but not
+  // for a credit that may be someone paying you back (that is asked each time).
+  const [always, setAlways] = useState(false)
+  const offerAlways = needsCategory && !isRepayment && !!pick.category && !!sender && merchantKey(sender) !== ''
+    && !(e.direction === 'in' && (suggestedId || section === 'from'))
+  const advances = (offerAlways && always ? hasNextBesidesOthers : hasNext) && resolves(item, { ...pick, paidFor, repayment })
   const canSave = problem === null && (!!pick.category || !!pick.account || paidFor.length > 0 || isRepayment)
-  const advances = hasNext && resolves(item, { ...pick, paidFor, repayment })
 
   const ids = {
     paidForOpen: `paid-for-open-${e.id}`,
@@ -400,7 +434,7 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
   }
   // Focus follows the control that replaced the one just pressed (it unmounts).
   function openSection(next: 'paidFor' | 'from' | 'giveBack') {
-    setSection(next); setWho(''); setNewName(''); setRemember(true)
+    setSection(next); setWho(''); setNewName(''); setRemember(true); setAlways(false)
     if (next === 'paidFor' && people.length === 0) setWho(NEW_PERSON)
     requestAnimationFrame(() => document.getElementById(ids.legend)?.focus())
   }
@@ -498,6 +532,21 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
             selectedId={pick.category?.id ?? e.category_id}
             onSelect={(id, name) => setPick(p => ({ ...p, category: { id, name } }))}
           />
+          {offerAlways && pick.category && (
+            <Label className="min-h-13 gap-3 border-b border-border px-1 py-2 text-[15px] font-medium tracking-normal text-foreground">
+              <Checkbox
+                checked={always}
+                onCheckedChange={checked => setAlways(checked)}
+                className="size-[22px] rounded-md border-2 border-foreground"
+              />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="break-words">Always file “{sender}” under {pick.category.name}</span>
+                <span className="text-[13px] font-normal text-muted-foreground">
+                  {othersWaiting > 0 ? `The ${othersWaiting} other${othersWaiting === 1 ? '' : 's'} waiting ${othersWaiting === 1 ? 'is' : 'are'} filed too, and new` : 'New'} alerts from it are filed as they arrive{currentRule && currentRule.id !== pick.category.id ? `, instead of under ${currentRule.name}` : ''}. Change it in Settings, Categories.
+                </span>
+              </span>
+            </Label>
+          )}
         </FieldSet>
       )}
 
@@ -595,7 +644,7 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
       )}
 
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5">
-        <Button size="lg" disabled={!canSave} onClick={() => onSave({ ...pick, paidFor, repayment })}>
+        <Button size="lg" disabled={!canSave} onClick={() => onSave({ ...pick, paidFor, repayment, always: offerAlways && always })}>
           {advances ? 'Save and show the next one' : 'Save'}
         </Button>
         <Button variant="link" onClick={onClose}>Not now</Button>

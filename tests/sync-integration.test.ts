@@ -397,6 +397,20 @@ describe('/api/sync — Phase 1 entity kinds', () => {
     })
   })
 
+  it('round-trips match_merchants on a category without touching its name or kind', async () => {
+    await withTestUser(async ({ userId, callSync, testDb }) => {
+      const base = { device_id: 'd1', user_id: userId, entity_kind: 'category', entity_id: 'c-groc', schema_version: 1 }
+      await callSync({ device_id: 'd1', new_ops: [{ ...base, id: 'op-c-1', hlc: '0000000000000001-000000-d1', op_type: 'create' as const, payload: { name: 'Groceries', kind: 'spend', sort_order: 0 } }] })
+      await callSync({ device_id: 'd1', new_ops: [{ ...base, id: 'op-c-2', hlc: '0000000000000002-000000-d1', op_type: 'update' as const, payload: { match_merchants: '["INDBAZAAR"]' } }] })
+      const rows = await testDb.selectFrom('categories').where('user_id', '=', userId).selectAll().execute()
+      expect(rows[0].match_merchants).toBe('["INDBAZAAR"]')
+      expect(rows[0].name).toBe('Groceries')
+      expect(rows[0].kind).toBe('spend')
+      const pull = await callSync({ device_id: 'd2', new_ops: [] })
+      expect(pull.new_ops_from_server.map((o: { payload: Record<string, unknown> }) => o.payload.match_merchants).filter(Boolean)).toEqual(['["INDBAZAAR"]'])
+    })
+  })
+
   it('rejects an op with impossible values: not stored, but acknowledged so the client stops re-sending it', async () => {
     await withTestUser(async ({ userId, callSync, testDb }) => {
       const bad = {

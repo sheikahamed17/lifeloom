@@ -43,13 +43,14 @@ export function buildSeeds(): Seed[] {
   const cats = [
     { id: 'demo-cat-groceries', name: 'Groceries', kind: 'spend', icon: '🛒' },
     { id: 'demo-cat-dining', name: 'Dining', kind: 'spend', icon: '🍽️' },
-    { id: 'demo-cat-transport', name: 'Transport', kind: 'spend', icon: '🚌' },
+    // One "always file" rule, so Settings → Categories shows what one looks like.
+    { id: 'demo-cat-transport', name: 'Transport', kind: 'spend', icon: '🚌', match_merchants: '["METROTRANSIT"]' },
     { id: 'demo-cat-utilities', name: 'Utilities', kind: 'spend', icon: '💡' },
     { id: 'demo-cat-shopping', name: 'Shopping', kind: 'spend', icon: '🛍️' },
     { id: 'demo-cat-housing', name: 'Housing', kind: 'spend', icon: '🏠' },
     { id: 'demo-cat-salary', name: 'Salary', kind: 'income', icon: '💼' },
   ]
-  cats.forEach((c, i) => add('category', c.id, daysAgo(30), { name: c.name, kind: c.kind, icon: c.icon, sort_order: i }))
+  cats.forEach((c, i) => add('category', c.id, daysAgo(30), { name: c.name, kind: c.kind, icon: c.icon, sort_order: i, ...('match_merchants' in c ? { match_merchants: c.match_merchants } : {}) }))
 
   // --- Accounts (minor units) ---
   // The last-4 in a name is auto-matched against bank/card alerts; the bank's

@@ -9,6 +9,11 @@ describe('ingestNotification', () => {
     expect(n.url).toBe('/app?categorize=sms-abc')
   })
 
+  it('says where a rule filed it', () => {
+    const n = ingestNotification({ amount: 61000, currency: 'INR', direction: 'out', merchant: 'INDBAZAAR', filedUnder: 'Groceries' }, 'sms-g')
+    expect(n.body).toBe('Filed under Groceries')
+  })
+
   it('marks income with 💰 and a + sign, no merchant', () => {
     const n = ingestNotification({ amount: 200000, currency: 'INR', direction: 'in', merchant: null }, 'sms-x')
     expect(n.title).toBe('💰 +₹2,000')

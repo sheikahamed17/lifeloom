@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { MoneyEntryRow } from '@/lib/dexie'
-import { nextWrite, undoWrite } from '@/lib/plan-apply'
-import type { PlanChange } from '@/lib/assistant-plan'
+import { canCreate, canUndoCreate, nextWrite, undoWrite } from '@/lib/plan-apply'
+import type { PlanChange, PlanCreate } from '@/lib/assistant-plan'
 
 const row = (o: Partial<MoneyEntryRow>): MoneyEntryRow => ({
   id: 'e', user_id: 'u', amount: 100, currency: 'INR', direction: 'out', category_id: null, description: null,
@@ -46,5 +46,51 @@ describe('undoWrite (Undo: revert only what still holds the value the plan set)'
   it('removes only the tag it added, keeping tags added after', () => {
     expect(undoWrite(tag, row({ tags: ['a', 'work', 'later'] }))).toEqual({ tags: ['a', 'later'] })
     expect(undoWrite(tag, row({ tags: ['a'] }))).toBeNull()
+  })
+})
+
+describe('canCreate / canUndoCreate (records a plan adds)', () => {
+  const share: PlanCreate = { kind: 'expense_share', entityId: 'sh-new', payload: { money_entry_id: 'e', person_id: 'p-priya', amount: 60, settled_at: null, settled_account_id: null, note: null } }
+  const task: PlanCreate = { kind: 'task', entityId: 't-new', payload: { title: 'x', due_at: null, priority: 'medium', completed_at: null, source: 'voice', raw_input: null, tags: [] } }
+  const existing = (o: Partial<{ person_id: string; amount: number; deleted_at: string | null }>) =>
+    ({ id: 'old', money_entry_id: 'e', person_id: 'p-arun', amount: 20, deleted_at: null, ...o })
+
+  const priya = { deleted_at: null }
+
+  it('a share is written only onto a live spend with room for it, and not twice for one person', () => {
+    expect(canCreate(share, row({}), [], priya)).toBe(true)
+    expect(canCreate(share, row({}), [existing({})], priya)).toBe(true)                        // 20 + 60 ≤ 100
+    expect(canCreate(share, row({}), [existing({ amount: 50 })], priya)).toBe(false)           // 50 + 60 > 100
+    expect(canCreate(share, row({}), [existing({ person_id: 'p-priya' })], priya)).toBe(false) // she already owes on it
+    expect(canCreate(share, row({}), [existing({ person_id: 'p-priya', deleted_at: 'x' })], priya)).toBe(true)
+    expect(canCreate(share, undefined, [], priya)).toBe(false)
+    expect(canCreate(share, row({ deleted_at: 'x' }), [], priya)).toBe(false)
+    expect(canCreate(share, row({ settles_person_id: 'p' }), [], priya)).toBe(false)
+    expect(canCreate(share, row({ direction: 'in' }), [], priya)).toBe(false)
+  })
+
+  it('a share is not written for a person deleted since the preview', () => {
+    expect(canCreate(share, row({}), [], undefined)).toBe(false)
+    expect(canCreate(share, row({}), [], { deleted_at: '2026-11-24T00:00:00.000Z' })).toBe(false)
+  })
+
+  it('tasks and notes have nothing to check', () => {
+    expect(canCreate(task, undefined, [], undefined)).toBe(true)
+  })
+
+  it('undo removes a created record unless it is already gone, or a share was marked paid since', () => {
+    expect(canUndoCreate(share, { deleted_at: null, settled_at: null })).toBe(true)
+    expect(canUndoCreate(share, { deleted_at: null, settled_at: '2026-11-24T00:00:00.000Z' })).toBe(false)
+    expect(canUndoCreate(share, { deleted_at: 'x', settled_at: null })).toBe(false)
+    expect(canUndoCreate(task, undefined)).toBe(false)
+    expect(canUndoCreate(task, { deleted_at: null })).toBe(true)
+  })
+
+  it('undo keeps a created record that was edited since (a newer field HLC)', () => {
+    const untouched = { deleted_at: null, field_hlcs: { title: 'h1', due_at: 'h1', completed_at: 'h1' } }
+    const ticked = { deleted_at: null, field_hlcs: { title: 'h1', due_at: 'h1', completed_at: 'h2' } }
+    expect(canUndoCreate(task, untouched)).toBe(true)
+    expect(canUndoCreate(task, ticked)).toBe(false)
+    expect(canUndoCreate(share, { deleted_at: null, settled_at: null, field_hlcs: { amount: 'h2', person_id: 'h1' } })).toBe(false)
   })
 })

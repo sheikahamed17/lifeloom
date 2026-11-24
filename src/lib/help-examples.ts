@@ -45,6 +45,11 @@ export const HELP_EXAMPLES: HelpExample[] = [
     prompt: 'file all the Swiggy orders in Needs you under Food and show my food budget',
     domain: 'ask',
   },
+  {
+    label: 'Paid for someone',
+    prompt: 'Friday’s dinner was for Priya, she owes all of it. How much does she owe me now?',
+    domain: 'ask',
+  },
 ]
 
 export function examplesByDomain(domain: HelpExample['domain']): HelpExample[] {

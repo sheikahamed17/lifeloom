@@ -41,6 +41,7 @@ export const DEMO_EXAMPLES = [
   'rent 20000 split with Arun',
   'Arun paid me 10000',
   'File BookNook under Shopping and show my shopping budget',
+  'BookNook was for Arun, he owes all of it, and remind me to ask him on Sunday',
 ] as const
 
 export type AgentResponse = {
@@ -57,7 +58,29 @@ type Person = { id: string; name: string }
 // Each canned phrase maps to the SAME response shape /api/agent produces, built
 // from the request's live categories + timestamp so it drops straight into the
 // existing confirmation-chip / query-answer UI.
+/** The coming Sunday (never today) at 09:00 IST, as ISO UTC (03:30Z). */
+function comingSunday(nowIso: string): string {
+  const d = new Date(nowIso)
+  d.setUTCDate(d.getUTCDate() + (7 - d.getUTCDay() || 7))
+  d.setUTCHours(3, 30, 0, 0)
+  return d.toISOString()
+}
+
 const CANNED: Record<string, (cats: Cat[], nowIso: string, people: Person[]) => AgentResponse> = {
+  // Stage 3: a spend paid for someone, what they owe now, and a reminder.
+  'booknook was for arun, he owes all of it, and remind me to ask him on sunday': (_cats, nowIso) => ({
+    transcript: 'BookNook was for Arun, he owes all of it, and remind me to ask him on Sunday', intent: 'assistant_plan', confidence: 0.92,
+    payload: {
+      kind: 'assistant_plan',
+      steps: [
+        { id: 's1', op: 'find_money', where: { text_any: ['booknook'], direction: 'out' } },
+        { id: 's2', op: 'paid_for', entries: '$s1', person: 'Arun', portion: 'all' },
+        { id: 's3', op: 'owed', person: 'Arun' },
+        { id: 's4', op: 'create_task', title: 'Ask Arun about BookNook', due: comingSunday(nowIso) },
+        { id: 's5', op: 'say', text: '{s2.summary}. {s3.summary}. {s4.summary}.' },
+      ],
+    },
+  }),
   // A multi-step plan: the seeded BOOKNOOK import is waiting in Needs you with no
   // category, and Shopping has a budget, so the preview has one change to show.
   'file booknook under shopping and show my shopping budget': () => ({

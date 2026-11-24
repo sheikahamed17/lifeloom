@@ -8,18 +8,20 @@ type Args = {
   text: string
   categories: Array<{ name: string; kind: 'spend' | 'income' }>
   accounts: string[]
+  people?: string[]
   history?: string[]
   nowIso?: string
   userTz?: string
 }
 
 /** One sentence → an assistant plan (validated; throws on a plan the app can't run). */
-export async function parseAssistantPlan({ client, text, categories, accounts, history, nowIso, userTz }: Args): Promise<AssistantPlan> {
+export async function parseAssistantPlan({ client, text, categories, accounts, people, history, nowIso, userTz }: Args): Promise<AssistantPlan> {
   const system = buildPlanAgentSystemPrompt({
     nowIso: nowIso ?? new Date().toISOString(),
     userTz: userTz ?? 'UTC',
     categories,
     accounts,
+    people,
   })
   const user = history && history.length > 0
     ? `Recent messages:\n${history.map(m => `- ${m}`).join('\n')}\n\nCurrent message: ${text}`

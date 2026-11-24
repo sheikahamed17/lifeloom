@@ -216,5 +216,12 @@ export const ROUTER_EVAL_CASES: EvalCase[] = [
   { utterance: 'swiggy 450 for dinner', expected: 'log_money', note: 'logging ONE new purchase that names a merchant' },
   { utterance: 'swiggy 450 for dinner and tag it work', expected: 'log_money', note: 'a NEW amount wins over "and"; plans never log entries' },
   { utterance: 'coffee 120 and lunch 240', expected: 'log_money', note: 'two new amounts are still logging' },
+  // ── assistant_plan, stage 3: people, tasks, notes ──
+  { utterance: "friday's dinner was for priya, she owes all of it", expected: 'assistant_plan' },
+  { utterance: 'the credits from arun this week are him paying me back', expected: 'assistant_plan' },
+  { utterance: 'how much do people owe me, and remind me to ask arun on sunday', expected: 'assistant_plan' },
+  { utterance: 'remind me to call mom at 6', expected: 'log_task', note: 'a single reminder keeps its fast path' },
+  { utterance: 'remind me to ask arun for the 500 he owes me', expected: 'log_task', note: 'a reminder about money is still one reminder' },
+  { utterance: 'Arun paid me 300', expected: 'settle_share', note: 'a new repayment stays settle_share' },
   { utterance: 'spent 80 on chai and how much on food this week', expected: 'log_money', acceptable: ['log_money', 'query_money'], note: 'a new amount first' },
 ]

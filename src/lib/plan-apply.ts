@@ -1,6 +1,6 @@
 import type { MoneyEntryRow } from '@/lib/dexie'
 import { isRepayment } from '@/lib/shares'
-import { normaliseTag, type PlanChange } from '@/lib/assistant-plan'
+import { normaliseTag, type PlanChange, type PlanCreate } from '@/lib/assistant-plan'
 
 /**
  * Writing a previewed plan safely. The preview was worked out from a snapshot,
@@ -41,4 +41,41 @@ export function undoWrite(applied: PlanChange, row: MoneyEntryRow | undefined): 
   }
   if (!sameList(row[applied.field], applied.to)) return null
   return { [applied.field]: applied.from }
+}
+
+type LiveShare = { person_id: string; amount: number; deleted_at?: string | null }
+
+/**
+ * Whether a record the plan creates can still be written. A share needs its
+ * spend to be live, a spend (not money in or a repayment), with room left for
+ * it, and the person not already owing on it (another device may have shared
+ * it since the preview). Tasks and notes have nothing to check.
+ */
+export function canCreate(
+  create: PlanCreate,
+  entry: MoneyEntryRow | undefined,
+  sharesOnEntry: LiveShare[],
+  person: { deleted_at?: string | null } | undefined,
+): boolean {
+  if (create.kind !== 'expense_share') return true
+  if (!person || person.deleted_at) return false
+  if (!entry || entry.deleted_at || isRepayment(entry) || entry.direction !== 'out') return false
+  const live = sharesOnEntry.filter(sh => !sh.deleted_at)
+  if (live.some(sh => sh.person_id === create.payload.person_id)) return false
+  return live.reduce((t, sh) => t + sh.amount, 0) + create.payload.amount <= entry.amount
+}
+
+/**
+ * Whether Undo may remove a record the plan created: it still exists and
+ * nobody has touched it since. A create op stamps every field with one HLC, so
+ * any later edit (a task ticked off, a note rewritten, a share marked paid)
+ * leaves a newer one, and the record is kept.
+ */
+export function canUndoCreate(
+  create: PlanCreate,
+  current: { deleted_at?: string | null; settled_at?: string | null; field_hlcs?: Record<string, string> } | undefined,
+): boolean {
+  if (!current || current.deleted_at) return false
+  if (create.kind === 'expense_share' && current.settled_at) return false
+  return new Set(Object.values(current.field_hlcs ?? {})).size <= 1
 }

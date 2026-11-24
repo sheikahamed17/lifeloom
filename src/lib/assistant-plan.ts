@@ -1,6 +1,7 @@
 import { z } from '@/lib/z'
 import type { BudgetRow, MoneyEntryRow } from '@/lib/dexie'
-import { isRepayment, withYourShare, type ShareLike } from '@/lib/shares'
+import { isRepayment, owedByPerson, owesAndHolds, recordedTwin, withYourShare, type ShareLike } from '@/lib/shares'
+import { formatDay } from '@/lib/format'
 import { reviewQueue } from '@/lib/review-queue'
 import { yearMonthInTz } from '@/lib/budget-exec'
 import { formatMinor } from '@/lib/currency'
@@ -50,9 +51,15 @@ const StepSchema = z.discriminatedUnion('op', [
   z.object({ id: StepId, op: z.literal('set_account'), entries: Ref, account: Name }),
   z.object({ id: StepId, op: z.literal('add_tag'), entries: Ref, tag: z.string().trim().min(1).max(40) }),
   z.object({ id: StepId, op: z.literal('say'), text: z.string().trim().min(1).max(400) }),
+  // Stage 3: people, tasks and notes.
+  z.object({ id: StepId, op: z.literal('paid_for'), entries: Ref, person: Name, portion: z.enum(['all', 'half']).default('all') }),
+  z.object({ id: StepId, op: z.literal('mark_repayment'), entries: Ref, person: Name }),
+  z.object({ id: StepId, op: z.literal('owed'), person: Name.nullish() }),
+  z.object({ id: StepId, op: z.literal('create_task'), title: z.string().trim().min(1).max(200), due: z.string().datetime().nullish() }),
+  z.object({ id: StepId, op: z.literal('create_note'), body: z.string().trim().min(1).max(2000), title: z.string().trim().min(1).max(200).nullish() }),
 ])
 
-const WRITE_OPS = new Set(['set_category', 'set_account', 'add_tag'])
+const WRITE_OPS = new Set(['set_category', 'set_account', 'add_tag', 'paid_for', 'mark_repayment', 'create_task', 'create_note'])
 
 /** The steps the model may send, with the checks a schema alone can't express. */
 export const AssistantPlanSchema = z.object({
@@ -93,6 +100,7 @@ export function isAssistantPlan(payload: unknown): payload is AssistantPlanPaylo
 
 export type PlanCategory = { id: string; name: string; kind: 'spend' | 'income'; is_archived?: number; deleted_at?: string | null; created_at?: string }
 export type PlanAccount = { id: string; name: string; is_archived?: number; deleted_at?: string | null }
+export type PlanPerson = { id: string; name: string; is_archived?: number; deleted_at?: string | null }
 
 export type PlanContext = {
   /** Every money entry (deleted ones are ignored). */
@@ -107,17 +115,27 @@ export type PlanContext = {
   nowIso: string
   /** Minor units in `currency` → minor units in the primary currency. */
   toPrimary: (amount: number, currency: string, occurredAt: string) => number
+  /** People (archived too, so names still resolve for `owed`); only active ones can be named in a change. */
+  people?: PlanPerson[]
+  /** Ids for records a plan creates (shares, tasks, notes). Defaults to crypto.randomUUID. */
+  newId?: () => string
 }
 
 export type PlanChange = {
   entryId: string
-  field: 'category_id' | 'account_id' | 'tags'
+  field: 'category_id' | 'account_id' | 'tags' | 'settles_person_id'
   from: string | null | string[]
   to: string | null | string[]
 }
 
+/** A record a plan creates: a share ("Priya owes all of it"), a task or a note. */
+export type PlanCreate =
+  | { kind: 'expense_share'; entityId: string; payload: { money_entry_id: string; person_id: string; amount: number; settled_at: null; settled_account_id: null; note: null } }
+  | { kind: 'task'; entityId: string; payload: { title: string; due_at: string | null; priority: 'medium'; completed_at: null; source: 'voice'; raw_input: null; tags: string[] } }
+  | { kind: 'note'; entityId: string; payload: { title: string | null; body: string; tags: string[]; occurred_at: string; source: 'voice' } }
+
 /** One change step as the preview shows it: "File 6 entries under Food", "SWIGGY ×4, ZOMATO ×2 · ₹2,340". */
-export type PlanWrite = { stepId: string; label: string; done: string; detail: string; changes: PlanChange[] }
+export type PlanWrite = { stepId: string; label: string; done: string; detail: string; changes: PlanChange[]; creates: PlanCreate[] }
 
 export type PlanRun = {
   writes: PlanWrite[]
@@ -157,6 +175,11 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
   // A working copy, so later steps see earlier (not yet written) changes.
   const working = new Map<string, MoneyEntryRow>()
   for (const e of ctx.entries) if (!e.deleted_at) working.set(e.id, { ...e })
+  // Shares too: a "paid for" step adds some, and later totals must see them.
+  const workingShares: ShareLike[] = ctx.shares.filter(sh => !sh.deleted_at)
+  const people = ctx.people ?? []
+  const activePeople = people.filter(pp => !pp.deleted_at && !pp.is_archived)
+  const newId = ctx.newId ?? (() => crypto.randomUUID())
   const problems = new Set<string>()
   const writes: PlanWrite[] = []
   const values = new Map<string, Record<string, string>>()
@@ -172,7 +195,7 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
 
   // Your share, in the primary currency (the spend view: repayments are never found anyway).
   const spendTotal = (list: MoneyEntryRow[]) =>
-    withYourShare(list, ctx.shares).reduce((n, e) => n + ctx.toPrimary(e.amount, e.currency, e.occurred_at), 0)
+    withYourShare(list, workingShares).reduce((n, e) => n + ctx.toPrimary(e.amount, e.currency, e.occurred_at), 0)
 
   // "SWIGGY ×4, ZOMATO ×2 +3 more": the preview must not hide that other merchants matched too.
   const merchants = (list: MoneyEntryRow[]) => {
@@ -252,17 +275,33 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
     return (budgeted.length ? budgeted : copies).sort(byAge)[0]
   }
 
-  function recordWrite(stepId: string, label: string, done: string, nothing: string, changes: PlanChange[]) {
-    if (changes.length === 0) {
+  function recordWrite(stepId: string, label: string, done: string, nothing: string, changes: PlanChange[], creates: PlanCreate[] = [], detail?: string) {
+    const count = changes.length + creates.length
+    if (count === 0) {
       values.set(stepId, { count: '0', summary: nothing })
       lastSummary = nothing
       return
     }
-    capped(changes.length)
+    capped(count)
     const list = changes.map(c => working.get(c.entryId)!)
-    writes.push({ stepId, label, done, detail: `${merchants(list)} · ${money(spendTotal(list))}`, changes })
-    values.set(stepId, { count: String(changes.length), summary: done })
+    writes.push({ stepId, label, done, detail: detail ?? `${merchants(list)} · ${money(spendTotal(list))}`, changes, creates })
+    values.set(stepId, { count: String(count), summary: done })
     lastSummary = done
+  }
+
+  function pickPerson(name: string): PlanPerson | undefined {
+    const pp = activePeople.find(x => norm(x.name) === norm(name))
+    if (!pp) problems.add(`There’s no person called “${name}”. Add them on the People page first.`)
+    return pp
+  }
+
+  // Owed per person in the primary currency: positive = they owe you, negative = you hold theirs.
+  function owedNow() {
+    return owedByPerson([...working.values()], workingShares, people).map(r => {
+      const { owes, holds } = owesAndHolds(r)
+      const sum = (list: [string, number][]) => list.reduce((t, [c, a]) => t + ctx.toPrimary(a, c, ctx.nowIso), 0)
+      return { personId: r.personId, name: r.name, owes: sum(owes), holds: sum(holds) }
+    })
   }
 
   for (const step of plan.steps) {
@@ -285,7 +324,7 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
       case 'breakdown': {
         const f = found.get(step.of.slice(1))!
         const byName = new Map<string, number>()
-        for (const e of withYourShare(f.ids.map(id => working.get(id)!), ctx.shares)) {
+        for (const e of withYourShare(f.ids.map(id => working.get(id)!), workingShares)) {
           const name = e.category_id ? categoryName.get(e.category_id) ?? 'Uncategorized' : 'Uncategorized'
           byName.set(name, (byName.get(name) ?? 0) + ctx.toPrimary(e.amount, e.currency, e.occurred_at))
         }
@@ -368,6 +407,111 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
         }
         recordWrite(step.id, `Tag ${entriesWord(changes.length)} #${tag}`,
           `Tagged ${entriesWord(changes.length)} #${tag}`, `Nothing to change: already tagged #${tag}`, changes)
+        break
+      }
+      case 'paid_for': {
+        const f = found.get(step.entries.slice(1))!
+        if (f.direction !== 'out') { problems.add('Paying for someone is money going out: find it with direction "out".'); break }
+        const person = pickPerson(step.person)
+        if (!person) break
+        const creates: PlanCreate[] = []
+        const covered: MoneyEntryRow[] = []
+        let alreadyOwes = 0
+        for (const id of f.ids) {
+          const e = working.get(id)!
+          if (e.direction !== 'out') continue
+          const onEntry = workingShares.filter(sh => sh.money_entry_id === id)
+          if (onEntry.some(sh => sh.person_id === person.id)) { alreadyOwes++; continue }
+          const left = e.amount - onEntry.reduce((t, sh) => t + sh.amount, 0)
+          const amount = Math.min(left, step.portion === 'half' ? Math.floor(e.amount / 2) : e.amount)
+          if (amount <= 0) continue
+          const share = { money_entry_id: id, person_id: person.id, amount, settled_at: null, settled_account_id: null, note: null } as const
+          const entityId = newId()
+          creates.push({ kind: 'expense_share', entityId, payload: { ...share } })
+          workingShares.push({ id: entityId, ...share })
+          covered.push(e)
+        }
+        const owedTotal = money(covered.reduce((t, e) => {
+          const mine = creates.find(c => c.kind === 'expense_share' && c.payload.money_entry_id === e.id)!
+          return t + ctx.toPrimary((mine.payload as { amount: number }).amount, e.currency, e.occurred_at)
+        }, 0))
+        const how = step.portion === 'half' ? 'half' : 'all'
+        recordWrite(step.id, `${person.name} owes ${how} of ${entriesWord(creates.length)}`,
+          `${person.name} owes you ${owedTotal} for ${entriesWord(creates.length)}`,
+          alreadyOwes > 0 ? `Nothing to change: ${person.name} already owes on these` : 'Nothing to change: nothing left to share on these', [], creates,
+          `${merchants(covered)} · ${owedTotal} owed`)
+        break
+      }
+      case 'mark_repayment': {
+        const f = found.get(step.entries.slice(1))!
+        if (f.direction !== 'in') { problems.add('A repayment is money coming in: find it with direction "in".'); break }
+        const person = pickPerson(step.person)
+        if (!person) break
+        const changes: PlanChange[] = []
+        let twins = 0
+        for (const id of f.ids) {
+          const e = working.get(id)!
+          if (isRepayment(e)) continue
+          // Already recorded by hand ("Arun paid me 300")? Tagging this too would
+          // count the same money twice; Needs you offers to merge the two.
+          if (recordedTwin(e, [...working.values()])) { twins++; continue }
+          changes.push({ entryId: id, field: 'settles_person_id', from: e.settles_person_id ?? null, to: person.id })
+          working.set(id, { ...e, settles_person_id: person.id })
+        }
+        const credits = (k: number) => plural(k, 'credit', 'credits')
+        const twinNote = twins === 0 ? ''
+          : `${twins === 1 ? '1 credit matches a repayment' : `${twins} credits match repayments`} you recorded by hand; merge ${twins === 1 ? 'it' : 'them'} in Needs you`
+        const marked = changes.map(c => working.get(c.entryId)!)
+        const inTotal = money(marked.reduce((t, e) => t + ctx.toPrimary(e.amount, e.currency, e.occurred_at), 0))
+        recordWrite(step.id, `Count ${credits(changes.length)} as ${person.name} paying you back`,
+          `Counted ${credits(changes.length)} as ${person.name} paying you back${twinNote ? ` (${twinNote})` : ''}`,
+          twinNote ? `Nothing to change: ${twinNote}` : 'Nothing to change: no money in matched', changes, [],
+          `${merchants(marked)} · ${inTotal}${twinNote ? ` · ${twinNote}` : ''}`)
+        break
+      }
+      case 'owed': {
+        const rows = owedNow()
+        let summary: string
+        let total: number
+        if (step.person) {
+          // A live person first; an archived one still answers; a deleted one never does.
+          const pp = activePeople.find(x => norm(x.name) === norm(step.person!))
+            ?? people.find(x => !x.deleted_at && norm(x.name) === norm(step.person!))
+          if (!pp) { problems.add(`There’s no person called “${step.person}”. Add them on the People page first.`); break }
+          const r = rows.find(x => x.personId === pp.id)
+          total = r?.owes ?? 0
+          summary = r && r.owes > 0 ? `${pp.name} owes you ${money(r.owes)}`
+            : r && r.holds > 0 ? `You hold ${money(r.holds)} of ${pp.name}’s`
+            : `${pp.name} is settled up`
+        } else {
+          const owing = rows.filter(r => r.owes > 0).sort((a, b) => b.owes - a.owes)
+          total = owing.reduce((t, r) => t + r.owes, 0)
+          summary = owing.length === 0 ? 'Nobody owes you anything'
+            : `People owe you ${money(total)}: ${owing.map(r => `${r.name} ${money(r.owes)}`).join(', ')}`
+        }
+        values.set(step.id, { total: money(total), summary })
+        lastSummary = summary
+        break
+      }
+      case 'create_task': {
+        const due = step.due ?? null
+        const create: PlanCreate = {
+          kind: 'task', entityId: newId(),
+          payload: { title: step.title, due_at: due, priority: 'medium', completed_at: null, source: 'voice', raw_input: null, tags: [] },
+        }
+        recordWrite(step.id, `Add task “${step.title}”${due ? `, due ${formatDay(due, ctx.tz)}` : ''}`,
+          `Added task “${step.title}”`, '', [], [create], due ? 'Goes on your Tasks list' : 'Goes on your Tasks list, no due date')
+        break
+      }
+      case 'create_note': {
+        const title = step.title ?? null
+        const create: PlanCreate = {
+          kind: 'note', entityId: newId(),
+          payload: { title, body: step.body, tags: [], occurred_at: ctx.nowIso, source: 'voice' },
+        }
+        const name = title ?? (step.body.length > 40 ? `${step.body.slice(0, 40)}…` : step.body)
+        recordWrite(step.id, `Save note “${name}”`, `Saved note “${name}”`, '', [], [create],
+          step.body.length > 80 ? `${step.body.slice(0, 80)}…` : step.body)
         break
       }
       case 'say': {

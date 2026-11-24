@@ -10,8 +10,8 @@ import { db, type BudgetRow, type MoneyEntryRow } from '@/lib/dexie'
 import { applyLocalOp, generateOp, pushPullOnce } from '@/lib/sync-client'
 import { convertViaRates } from '@/lib/fx'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
-import { runPlan, type AssistantPlanPayload, type PlanAccount, type PlanCategory, type PlanChange, type PlanRun } from '@/lib/assistant-plan'
-import { nextWrite, undoWrite } from '@/lib/plan-apply'
+import { runPlan, type AssistantPlanPayload, type PlanAccount, type PlanCategory, type PlanChange, type PlanCreate, type PlanPerson, type PlanRun } from '@/lib/assistant-plan'
+import { canCreate, canUndoCreate, nextWrite, undoWrite } from '@/lib/plan-apply'
 import type { ShareLike } from '@/lib/shares'
 
 type Snapshot = {
@@ -20,47 +20,80 @@ type Snapshot = {
   categories: PlanCategory[]
   accounts: PlanAccount[]
   budgets: BudgetRow[]
+  people: PlanPerson[]
 }
 
-// Money ops written before each sync: a batch must never send hundreds of ops
-// in one /api/sync request (D1 per-request limits, the 2026-08-05 1102
-// incident); same cap as account-autotag.ts.
+/** One thing "Do it" writes: an update to an entry, or a record the plan creates. */
+type Item = { type: 'change'; c: PlanChange } | { type: 'create'; c: PlanCreate }
+
+// Ops written before each sync: a batch must never send hundreds of ops in one
+// /api/sync request (D1 per-request limits, the 2026-08-05 1102 incident);
+// same cap as account-autotag.ts and the server's per-request limit.
 const CHUNK = 50
 
+/** The local row a created record now has (for undo), by kind. */
+function currentCreated(c: PlanCreate) {
+  if (c.kind === 'expense_share') return db.expense_shares.get(c.entityId)
+  if (c.kind === 'task') return db.tasks.get(c.entityId)
+  return db.note_entries.get(c.entityId)
+}
+
+/** Writes one item if it still applies (see plan-apply.ts); returns what was written, or null when skipped. */
+async function writeItem(userId: string, item: Item): Promise<Item | null> {
+  if (item.type === 'change') {
+    const w = nextWrite(item.c, await db.money_entries.get(item.c.entryId))
+    if (!w) return null
+    await applyLocalOp(await generateOp({ entity_kind: 'money', entity_id: item.c.entryId, op_type: 'update', payload: w.payload, user_id: userId }))
+    return { type: 'change', c: w.applied }
+  }
+  const c = item.c
+  if (c.kind === 'expense_share') {
+    const entry = await db.money_entries.get(c.payload.money_entry_id)
+    const onEntry = await db.expense_shares.where('money_entry_id').equals(c.payload.money_entry_id).toArray()
+    if (!canCreate(c, entry, onEntry, await db.people.get(c.payload.person_id))) return null
+  }
+  await applyLocalOp(await generateOp({ entity_kind: c.kind, entity_id: c.entityId, op_type: 'create', payload: c.payload, user_id: userId }))
+  return item
+}
+
 /**
- * Writes `changes` in chunks of 50, syncing between chunks. Each change is
- * checked against the entry as it is now (`nextWrite`), so nothing deleted or
- * edited since the preview is overwritten. Stops at a failed sync (offline):
- * what was written stays queued. Returns what was actually written.
+ * Writes `items` in chunks of 50, syncing between chunks. Each one is checked
+ * against the data as it is now, so nothing deleted or edited since the preview
+ * is overwritten. Stops at a failed sync (offline): what was written stays
+ * queued. What was actually written is pushed onto `applied` as it happens, so
+ * the caller can still undo it if a write throws part way.
  */
-async function writeChanges(userId: string, changes: PlanChange[]): Promise<{ applied: PlanChange[]; skipped: number; stopped: boolean }> {
-  const applied: PlanChange[] = []
+async function writeItems(userId: string, items: Item[], applied: Item[]): Promise<{ skipped: number; stopped: boolean }> {
   let skipped = 0
-  for (let i = 0; i < changes.length; i += CHUNK) {
+  for (let i = 0; i < items.length; i += CHUNK) {
     let inChunk = 0
-    for (const c of changes.slice(i, i + CHUNK)) {
-      const w = nextWrite(c, await db.money_entries.get(c.entryId))
-      if (!w) { skipped++; continue }
-      await applyLocalOp(await generateOp({ entity_kind: 'money', entity_id: c.entryId, op_type: 'update', payload: w.payload, user_id: userId }))
-      applied.push(w.applied)
+    for (const item of items.slice(i, i + CHUNK)) {
+      const done = await writeItem(userId, item)
+      if (!done) { skipped++; continue }
+      applied.push(done)
       inChunk++
     }
     if (inChunk === 0) continue
     try { await pushPullOnce({ userId }) }
-    catch (err) { console.error('sync', err); return { applied, skipped, stopped: i + CHUNK < changes.length } }
+    catch (err) { console.error('sync', err); return { skipped, stopped: i + CHUNK < items.length } }
   }
-  return { applied, skipped, stopped: false }
+  return { skipped, stopped: false }
 }
 
-/** Reverts what `writeChanges` wrote, newest first, skipping anything changed again since. */
-async function revertChanges(userId: string, applied: PlanChange[]): Promise<void> {
+/** Reverts what `writeItems` wrote, newest first, skipping anything changed again since. */
+async function revertItems(userId: string, applied: Item[]): Promise<void> {
   const list = [...applied].reverse()
   for (let i = 0; i < list.length; i += CHUNK) {
     let inChunk = 0
-    for (const c of list.slice(i, i + CHUNK)) {
-      const payload = undoWrite(c, await db.money_entries.get(c.entryId))
-      if (!payload) continue
-      await applyLocalOp(await generateOp({ entity_kind: 'money', entity_id: c.entryId, op_type: 'update', payload, user_id: userId }))
+    for (const item of list.slice(i, i + CHUNK)) {
+      if (item.type === 'change') {
+        const payload = undoWrite(item.c, await db.money_entries.get(item.c.entryId))
+        if (!payload) continue
+        await applyLocalOp(await generateOp({ entity_kind: 'money', entity_id: item.c.entryId, op_type: 'update', payload, user_id: userId }))
+      } else {
+        if (!canUndoCreate(item.c, await currentCreated(item.c))) continue
+        await applyLocalOp(await generateOp({ entity_kind: item.c.kind, entity_id: item.c.entityId, op_type: 'delete', payload: {}, user_id: userId }))
+      }
       inChunk++
     }
     if (inChunk === 0) continue
@@ -89,7 +122,7 @@ export function PlanAnswerCard({ userId, plan, onDismiss }: {
   const [phase, setPhase] = useState<'ready' | 'applying' | 'applied' | 'undone'>('ready')
   const [result, setResult] = useState<{ run: PlanRun; note: string | null; written: number } | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const appliedRef = useRef<PlanChange[]>([])
+  const appliedRef = useRef<Item[]>([])
   const revertedRef = useRef(false)
 
   // One snapshot, so the preview can't shift under the owner while they read it.
@@ -101,8 +134,9 @@ export function PlanAnswerCard({ userId, plan, onDismiss }: {
       db.categories.where('user_id').equals(userId).toArray(),
       db.accounts.where('user_id').equals(userId).toArray(),
       db.budgets.where('user_id').equals(userId).toArray(),
-    ]).then(([entries, shares, categories, accounts, budgets]) => {
-      if (live) setSnapshot({ entries, shares, categories, accounts, budgets })
+      db.people.where('user_id').equals(userId).toArray(),
+    ]).then(([entries, shares, categories, accounts, budgets, people]) => {
+      if (live) setSnapshot({ entries, shares, categories, accounts, budgets, people })
     }).catch(err => console.error('plan snapshot', err))
     return () => { live = false }
   }, [userId])
@@ -130,7 +164,7 @@ export function PlanAnswerCard({ userId, plan, onDismiss }: {
   async function revert() {
     if (revertedRef.current || appliedRef.current.length === 0) return
     revertedRef.current = true
-    await revertChanges(userId, appliedRef.current)
+    await revertItems(userId, appliedRef.current)
     setPhase('undone')
     focusHeading()
   }
@@ -138,23 +172,28 @@ export function PlanAnswerCard({ userId, plan, onDismiss }: {
   async function apply() {
     if (!run || run.problems.length > 0 || phase !== 'ready') return
     setPhase('applying')
-    const changes = run.writes.flatMap(w => w.changes)
-    let outcome: Awaited<ReturnType<typeof writeChanges>>
+    // Entry updates first, then new records (a share needs its entry as updated).
+    const changes: Item[] = [
+      ...run.writes.flatMap(w => w.changes.map(c => ({ type: 'change' as const, c }))),
+      ...run.writes.flatMap(w => w.creates.map(c => ({ type: 'create' as const, c }))),
+    ]
+    const applied: Item[] = []
+    let outcome: Awaited<ReturnType<typeof writeItems>>
     try {
-      outcome = await writeChanges(userId, changes)
+      outcome = await writeItems(userId, changes, applied)
     } catch (err) {
       console.error('apply plan', err)
-      outcome = { applied: appliedRef.current, skipped: 0, stopped: true }
+      outcome = { skipped: 0, stopped: true }
     }
-    appliedRef.current = outcome.applied
-    const n = outcome.applied.length
+    appliedRef.current = applied
+    const n = applied.length
     const label = outcome.stopped
       ? `Saved ${n} of ${changes.length} changes, then lost the connection`
       : run.writes.map(w => w.done).join(' · ')
     const note = outcome.stopped
       ? `Saved ${n} of ${changes.length} changes before the connection dropped. Undo puts those back; ask again once you’re online for the rest.`
       : outcome.skipped > 0
-        ? `${outcome.skipped} ${outcome.skipped === 1 ? 'entry was' : 'entries were'} left alone because ${outcome.skipped === 1 ? 'it' : 'they'} changed since the preview.`
+        ? `${outcome.skipped} ${outcome.skipped === 1 ? 'change was' : 'changes were'} left out because the data changed since the preview.`
         : null
     if (n > 0) undo.push(label, revert)
     setResult({ run, note, written: n })

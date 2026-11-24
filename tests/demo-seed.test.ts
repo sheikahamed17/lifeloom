@@ -7,6 +7,9 @@ import { AccountPayloadSchema } from '@/lib/op-schemas/account'
 import { PersonPayloadSchema } from '@/lib/op-schemas/person'
 import { ExpenseSharePayloadSchema } from '@/lib/op-schemas/expense-share'
 import { suggestPayer } from '@/lib/people-match'
+import { reviewQueue } from '@/lib/review-queue'
+import { categorySuggester, reviewRows } from '@/lib/category-suggest'
+import type { CategoryRow, MoneyEntryRow } from '@/lib/dexie'
 
 // The demo must show what the real app would do with this data — so the seeded
 // alerts are checked against the actual matcher, not hand-maintained claims.
@@ -59,6 +62,15 @@ describe('demo seed — account auto-pick showcase', () => {
       accounts,
     )
     expect(plan).toEqual([{ id: expect.any(String), account_id: 'demo-acct-card' }])
+  })
+
+  it('offers "File all 2 as Groceries" for the unfiled FRESH BASKET alerts', () => {
+    const entries = seeds.filter(s => s.kind === 'money').map(s => ({ ...s.payload, id: s.id, deleted_at: null }) as unknown as MoneyEntryRow)
+    const categories = seeds.filter(s => s.kind === 'category').map(s => ({ ...s.payload, id: s.id, deleted_at: null, is_archived: 0 }) as unknown as CategoryRow)
+    const rows = reviewRows(reviewQueue(entries, accounts.length), categorySuggester(entries, categories))
+    const group = rows.find(r => r.kind === 'group')
+    expect(group?.kind === 'group' && group.items.map(i => i.entry.merchant)).toEqual(['FRESH BASKET', 'FRESH BASKET'])
+    expect(group?.kind === 'group' && group.suggestion.id).toBe('demo-cat-groceries')
   })
 
   it('stars Everyday Bank as the default account', () => {

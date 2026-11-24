@@ -18,6 +18,8 @@ import { useUserPrefs } from '@/hooks/use-user-prefs'
 import { usePeople } from '@/hooks/use-people'
 import { useAllPeople } from '@/hooks/use-all-people'
 import { useExpenseShares } from '@/hooks/use-expense-shares'
+import { useAllCategories } from '@/hooks/use-all-categories'
+import { categorySuggester, reviewRows, type ReviewRow } from '@/lib/category-suggest'
 import { amountInputText, checkPaidFor, type PaidForProblem } from '@/lib/paid-for'
 import { matchNames, suggestPayer } from '@/lib/people-match'
 import { owedByPerson, owesAndHolds, recordedTwin } from '@/lib/shares'
@@ -26,7 +28,7 @@ import { reviewQueue, type ReviewItem } from '@/lib/review-queue'
 import { currencySymbol, formatMinor } from '@/lib/currency'
 import { formatLocalDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { AccountRow, MoneyEntryRow, PersonRow } from '@/lib/dexie'
+import type { AccountRow, CategoryRow, MoneyEntryRow, PersonRow } from '@/lib/dexie'
 
 const SHOWN = 4
 
@@ -46,14 +48,33 @@ type Holder = { personId: string; name: string; amount: number }
  * at the top of Money home (owner decision, 13 Nov 2026). Each one is a white
  * attention row with a single action; choosing opens its review below the row.
  * Renders nothing when clear.
+ *
+ * When the owner's last filings at the same merchant agree, the row offers that
+ * category to confirm in one tap ("File as Groceries"), and several such
+ * entries at one merchant share one row ("File all 5 as Groceries"). It is
+ * only ever offered; nothing is filed until the owner confirms.
  */
 export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: string | null }) {
   const entries = useMoneyEntries(userId)
-  const { setCategory, linkCard, paidFor, markRepayment, activeAccounts } = useMoneyRowActions(userId)
+  const { setCategory, fileUnder, linkCard, paidFor, markRepayment, activeAccounts } = useMoneyRowActions(userId)
   const items = useMemo(() => reviewQueue(entries, activeAccounts.length), [entries, activeAccounts.length])
   const shares = useExpenseShares(userId)
   const people = usePeople(userId)
   const allPeople = useAllPeople(userId)
+  const allCategories = useAllCategories(userId)
+  const suggest = useMemo(() => categorySuggester(entries, allCategories), [entries, allCategories])
+  // Groups of entries at one merchant the owner chose to go through one by one.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const rows = useMemo(() => reviewRows(
+    items,
+    suggest,
+    // A credit that looks like someone paying you back is asked about on its own.
+    ({ entry: e }) => e.direction === 'in' && (!!suggestPayer(e.merchant, people) || !!recordedTwin(e, entries)),
+    expanded,
+  ), [items, suggest, people, entries, expanded])
+  // The entries shown one by one, in order: "Save and show the next one" walks these.
+  const itemOrder = useMemo(() => rows.flatMap(r => r.kind === 'item' ? [r.item] : []), [rows])
+  const rowIndexOf = (id: string) => rows.findIndex(r => r.kind === 'item' ? r.item.entry.id === id : r.items.some(i => i.entry.id === id))
   const sharedEntryIds = useMemo(() => new Set(shares.map(s => s.money_entry_id)), [shares])
   // Who you hold money for, per currency: their money going back out is "giving it back".
   const holders = useMemo(() => {
@@ -73,7 +94,9 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
   if (focusId && focusId !== handledFocus && items.some(i => i.entry.id === focusId)) {
     setHandledFocus(focusId)
     setOpen(focusId)
-    if (items.findIndex(i => i.entry.id === focusId) >= SHOWN) setShowAll(true)
+    const group = rows.find(r => r.kind === 'group' && r.items.some(i => i.entry.id === focusId))
+    if (group?.kind === 'group') setExpanded(prev => new Set(prev).add(group.key))
+    if (rowIndexOf(focusId) >= SHOWN) setShowAll(true)
   }
   useEffect(() => {
     if (!handledFocus) return
@@ -81,18 +104,29 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
   }, [handledFocus])
 
   if (items.length === 0) return null
-  const shown = items.slice(0, SHOWN)
-  const extra = items.slice(SHOWN)
+  const shown = rows.slice(0, SHOWN)
+  const extra = rows.slice(SHOWN)
+
+  // A filed row unmounts: move focus to the row before it, or the one after.
+  function focusNear(index: number) {
+    const near = rows[index - 1] ?? rows[index + 1]
+    if (!near) return
+    requestAnimationFrame(() => document.getElementById(rowDomId(near))?.querySelector<HTMLElement>('button')?.focus())
+  }
+  async function confirm(index: number, list: ReviewItem[], category: CategoryRow) {
+    focusNear(index)
+    await fileUnder(list.map(i => i.entry), category.id, category.name)
+  }
 
   // Save what was chosen, then move on to the next entry in the queue (if any).
   // An entry that still needs something (say, only "paid for" was saved and it
   // has no category yet) stays open instead of being skipped past.
   async function save(item: ReviewItem, pick: Pick) {
-    const index = items.findIndex(i => i.entry.id === item.entry.id)
-    const next = items[index + 1]?.entry.id ?? null
+    const index = itemOrder.findIndex(i => i.entry.id === item.entry.id)
+    const next = itemOrder[index + 1]?.entry.id ?? null
     if (resolves(item, pick)) {
       setOpen(next)
-      if (next && index + 1 >= SHOWN) setShowAll(true)
+      if (next && rowIndexOf(next) >= SHOWN) setShowAll(true)
     }
     if (pick.repayment) await markRepayment(item.entry, pick.repayment)
     else if (pick.category) await setCategory(item.entry, pick.category.id, pick.category.name)
@@ -100,7 +134,9 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
     if (pick.paidFor.length > 0) await paidFor(item.entry, pick.paidFor)
   }
 
-  const renderItem = (item: ReviewItem, index: number) => {
+  const renderRow = (row: ReviewRow, index: number) => {
+    if (row.kind === 'group') return renderGroup(row, index)
+    const { item, suggestion } = row
     const { entry: e, needsCategory, cardLast4 } = item
     const isOpen = open === e.id
     const title = e.description || e.merchant || 'Imported entry'
@@ -116,8 +152,10 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
       : suggestedName
       ? `${suggestedName} paying you back?`
       : needsCategory
-        ? cardLast4 ? 'No category or account yet.' : 'No category yet.'
+        ? cardLast4 ? 'No category or account yet.' : suggestion ? `Usually ${suggestion.name}.` : 'No category yet.'
         : `Card •${cardLast4} has no account yet.`
+    // One tap files it when a category is all it needs and nothing else is being asked.
+    const quick = suggestion && !cardLast4 && !suggestedName && !isOpen ? suggestion : null
     return (
       <li key={e.id} id={`review-${e.id}`} className={cn('rounded-2xl', isOpen && 'bg-card')}>
         <AttentionRow
@@ -127,15 +165,22 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
             ? <span className="text-income">+{formatMinor(e.amount, e.currency)}</span>
             : formatMinor(e.amount, e.currency)}
           action={
-            <Button
-              variant="outline"
-              aria-expanded={isOpen}
-              aria-controls={isOpen ? `review-panel-${e.id}` : undefined}
-              aria-label={isOpen ? `Close ${title}` : `Choose for ${title}`}
-              onClick={() => setOpen(isOpen ? null : e.id)}
-            >
-              {isOpen ? 'Close' : 'Choose'}
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                variant={quick ? 'link' : 'outline'}
+                aria-expanded={isOpen}
+                aria-controls={isOpen ? `review-panel-${e.id}` : undefined}
+                aria-label={isOpen ? `Close ${title}` : quick ? `Choose another category for ${title}` : `Choose for ${title}`}
+                onClick={() => setOpen(isOpen ? null : e.id)}
+              >
+                {isOpen ? 'Close' : quick ? 'Other' : 'Choose'}
+              </Button>
+              {quick && (
+                <Button variant="outline" aria-label={`File ${title} under ${quick.name}`} onClick={() => void confirm(index, [item], quick)}>
+                  File as {quick.name}
+                </Button>
+              )}
+            </div>
           }
         />
         {isOpen && (
@@ -146,14 +191,53 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
             accounts={activeAccounts}
             people={people}
             suggestedId={suggested?.personId ?? null}
+            suggestedCategory={suggestion}
             twin={twin?.settles_person_id ? twin : null}
             holders={e.direction === 'out' && !sharedEntryIds.has(e.id) ? (holders.get(e.currency) ?? []) : []}
-            hasNext={index < items.length - 1}
+            hasNext={itemOrder.findIndex(i => i.entry.id === e.id) < itemOrder.length - 1}
             canPayFor={e.direction === 'out' && !sharedEntryIds.has(e.id)}
             onSave={pick => void save(item, pick)}
             onClose={() => setOpen(null)}
           />
         )}
+      </li>
+    )
+  }
+
+  // Several entries at one merchant that share a suggestion: one row, one tap for all.
+  const renderGroup = (row: Extract<ReviewRow, { kind: 'group' }>, index: number) => {
+    const { items: list, suggestion } = row
+    const first = list[0].entry
+    const title = first.merchant || first.description || 'Imported entries'
+    const total = new Set(list.map(i => i.entry.currency)).size === 1
+      ? list.reduce((sum, i) => sum + i.entry.amount, 0)
+      : null
+    return (
+      <li key={row.key} id={rowDomId(row)} className="rounded-2xl">
+        <AttentionRow
+          title={title}
+          detail={`${list.length} entries waiting. Usually ${suggestion.name}.`}
+          value={total === null ? undefined : first.direction === 'in'
+            ? <span className="text-income">+{formatMinor(total, first.currency)}</span>
+            : formatMinor(total, first.currency)}
+          action={
+            <div className="flex items-center gap-1">
+              <Button
+                variant="link"
+                aria-label={`Go through the ${list.length} ${title} entries one by one`}
+                onClick={() => {
+                  setExpanded(prev => new Set(prev).add(row.key))
+                  requestAnimationFrame(() => document.getElementById(`review-${first.id}`)?.querySelector<HTMLElement>('button')?.focus())
+                }}
+              >
+                One by one
+              </Button>
+              <Button variant="outline" aria-label={`File all ${list.length} ${title} entries under ${suggestion.name}`} onClick={() => void confirm(index, list, suggestion)}>
+                File all {list.length} as {suggestion.name}
+              </Button>
+            </div>
+          }
+        />
       </li>
     )
   }
@@ -169,23 +253,28 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
       </SectionHeading>
       <Collapsible open={showAll} onOpenChange={setShowAll} className="flex flex-col">
         <ul className="flex flex-col gap-2 pt-2">
-          {shown.map((it, i) => renderItem(it, i))}
+          {shown.map((r, i) => renderRow(r, i))}
         </ul>
         {extra.length > 0 && (
           <CollapsibleContent>
             <ul className="flex flex-col gap-2 pt-2">
-              {extra.map((it, i) => renderItem(it, SHOWN + i))}
+              {extra.map((r, i) => renderRow(r, SHOWN + i))}
             </ul>
           </CollapsibleContent>
         )}
-        {items.length > SHOWN && (
+        {rows.length > SHOWN && (
           <CollapsibleTrigger className={cn(FOOT_LINK, 'mt-1')}>
-            {showAll ? 'Show fewer' : `Show all ${items.length}`}
+            {showAll ? 'Show fewer' : `Show all ${rows.length}`}
           </CollapsibleTrigger>
         )}
       </Collapsible>
     </section>
   )
+}
+
+/** The DOM id of a row's <li>, for scrolling and moving focus. */
+function rowDomId(row: ReviewRow): string {
+  return row.kind === 'item' ? `review-${row.item.entry.id}` : `review-group-${row.key}`
 }
 
 const NEW_PERSON = '__new__'
@@ -232,13 +321,15 @@ function RadioRow({ value, selected, label, detail }: { value: string; selected:
  * of your people, never assumed); a spend can be paid for someone, or someone's
  * money you're giving back. A repayment needs no category.
  */
-function ReviewEditor({ userId, item, accounts, people, suggestedId, twin, holders, hasNext, canPayFor, onSave, onClose }: {
+function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCategory, twin, holders, hasNext, canPayFor, onSave, onClose }: {
   userId: string
   item: ReviewItem
   accounts: AccountRow[]
   people: PersonRow[]
   /** The person a credit's sender matches, if any (money in only). */
   suggestedId: string | null
+  /** The category the owner's past filings at this merchant agree on: picked to start with. */
+  suggestedCategory: CategoryRow | null
   /** A repayment you recorded by hand that this credit is probably the same money as. */
   twin: MoneyEntryRow | null
   /** People you hold money for in this entry's currency (spends only). */
@@ -251,7 +342,10 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, twin, holde
 }) {
   const { entry: e, needsCategory, cardLast4 } = item
   const { prefs } = useUserPrefs()
-  const [pick, setPick] = useState<{ category: Pick['category']; account: Pick['account'] }>({ category: null, account: null })
+  const [pick, setPick] = useState<{ category: Pick['category']; account: Pick['account'] }>(() => ({
+    category: needsCategory && suggestedCategory ? { id: suggestedCategory.id, name: suggestedCategory.name } : null,
+    account: null,
+  }))
   const account = e.account_id ? accounts.find(a => a.id === e.account_id) : undefined
   const spent = formatMinor(e.amount, e.currency)
 

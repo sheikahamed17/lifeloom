@@ -43,6 +43,18 @@ export function useMoneyRowActions(userId: string) {
     })
   }, [userId, undo])
 
+  // File several imported entries under one category (a confirmed suggestion),
+  // with one undo for all of them. Each row is re-read and skipped if it was
+  // deleted or filed meanwhile, so a confirm can't clobber another device's
+  // choice or bring a deleted entry back; undo clears only rows still filed here.
+  const fileUnder = useCallback(async (list: MoneyEntryRow[], categoryId: string, categoryName: string) => {
+    const written = await writeCategory(userId, list.map(e => e.id), row => !row.category_id && !row.settles_person_id, categoryId)
+    if (written.length === 0) return
+    undo.push(written.length === 1 ? `Filed under ${categoryName}` : `Filed ${written.length} under ${categoryName}`, async () => {
+      await writeCategory(userId, written, row => row.category_id === categoryId, null)
+    })
+  }, [userId, undo])
+
   // Tag this entry to `acc`, remember `last4` as one of acc's hints (unless its
   // name/hints already carry it), then retag every other untagged alert that the
   // learned hint now matches — so the next email from this card is automatic.
@@ -151,7 +163,38 @@ export function useMoneyRowActions(userId: string) {
     }
   }, [userId, undo])
 
-  return { setCategory, linkCard, paidFor, markRepayment, activeAccounts }
+  return { setCategory, fileUnder, linkCard, paidFor, markRepayment, activeAccounts }
+}
+
+// Max money ops before each sync: a batch must never send hundreds of ops in
+// one /api/sync request (D1 per-request limits, the 2026-08-05 1102 incident).
+const CHUNK = 50
+
+/** Sets `category_id` on each row that still passes `keep`, syncing every 50; returns the ids written. */
+async function writeCategory(userId: string, ids: string[], keep: (row: MoneyEntryRow) => boolean, categoryId: string | null): Promise<string[]> {
+  const written: string[] = []
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    let inChunk = 0
+    for (const id of ids.slice(i, i + CHUNK)) {
+      const row = await db.money_entries.get(id)
+      if (!row || row.deleted_at || !keep(row)) continue
+      await applyLocalOp(await generateOp({
+        entity_kind: 'money', entity_id: id,
+        op_type: 'update', payload: { category_id: categoryId },
+        user_id: userId,
+      }))
+      written.push(id)
+      inChunk++
+    }
+    if (inChunk === 0) continue
+    // The last chunk syncs in the background, so Undo shows at once; earlier
+    // ones sync before the next chunk is written. Offline: stop there, and
+    // what was written stays queued for the next sync.
+    if (i + CHUNK >= ids.length) { pushPullOnce({ userId }).catch(err => console.error('sync', err)); break }
+    try { await pushPullOnce({ userId }) }
+    catch (err) { console.error('sync', err); break }
+  }
+  return written
 }
 
 /**

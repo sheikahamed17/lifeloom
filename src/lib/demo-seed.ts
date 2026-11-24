@@ -109,6 +109,11 @@ export function buildSeeds(): Seed[] {
     ['Thank you for using your Everyday Bank Debit Card ending 6604 for Rs.450.00 at FRESH BASKET', 45000, 'demo-cat-groceries', 'demo-acct-bank', 'email', 'FRESH BASKET', 3],
     ['Rs.899.00 spent on Credit Card ending 1188 at BOOKNOOK', 89900, null, null, 'email', 'BOOKNOOK', 1],
     ['Rs.320.00 spent on your Rewards Card ending 7392 at BEAN & BREW', 32000, 'demo-cat-dining', null, 'email', 'BEAN & BREW', 27],
+    // FRESH BASKET filed under Groceries twice (above and here), then two new
+    // alerts not yet filed: Needs you offers "File all 2 as Groceries".
+    ['Thank you for using your Everyday Bank Debit Card ending 6604 for Rs.610.00 at FRESH BASKET', 61000, 'demo-cat-groceries', 'demo-acct-bank', 'email', 'FRESH BASKET', 12],
+    ['Thank you for using your Everyday Bank Debit Card ending 6604 for Rs.380.00 at FRESH BASKET', 38000, null, 'demo-acct-bank', 'email', 'FRESH BASKET', 1],
+    ['Sent Rs.520.00 from Everyday Bank A/c XX4821 to FRESH BASKET. UPI Ref 401234567911', 52000, null, 'demo-acct-bank', 'sms', 'FRESH BASKET', 0],
   ] as const
   alerts.forEach(([raw_input, amount, category_id, account_id, source, merchant, ago], i) => {
     const at = daysAgo(ago)

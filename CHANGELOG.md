@@ -9,6 +9,9 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+### Added
+- **Needs you:** when your last filings at a merchant agree, an imported entry from that merchant offers the category to confirm in one tap ("INDBAZAAR · Usually Groceries · File as Groceries"). Several waiting entries at one merchant share one row ("File all 5 as Groceries", with one Undo), and "One by one" or "Other" still lets you choose. It looks at the latest 3 filings and needs at least 2, all in the same category, so a merchant you file both ways (Swiggy food vs Instamart groceries) keeps asking. Nothing is filed without your confirmation, and nothing new is stored: it works from entries you've already filed. No migration.
+
 ## [1.7.1] — 2026-11-24
 
 Small fixes to the assistant's plans after 1.7.0. No migration.

@@ -22,9 +22,12 @@ export const PLAN_MAX_STEPS = 8
 export const PLAN_MAX_WRITES = 3
 export const PLAN_MAX_CHANGES = 200
 
+/** An ISO date-time; an offset ("2026-11-29T09:00:00+05:30") is accepted and normalised to UTC. */
+const IsoTime = z.string().datetime({ offset: true }).transform(s => new Date(s).toISOString())
+
 const PeriodSchema = z.object({
-  from: z.string().datetime(),
-  to: z.string().datetime(),
+  from: IsoTime,
+  to: IsoTime,
   label: z.string().min(1).max(40),
 }).refine(p => p.from < p.to, { message: 'period.from must be before period.to' })
 
@@ -55,7 +58,7 @@ const StepSchema = z.discriminatedUnion('op', [
   z.object({ id: StepId, op: z.literal('paid_for'), entries: Ref, person: Name, portion: z.enum(['all', 'half']).default('all') }),
   z.object({ id: StepId, op: z.literal('mark_repayment'), entries: Ref, person: Name }),
   z.object({ id: StepId, op: z.literal('owed'), person: Name.nullish() }),
-  z.object({ id: StepId, op: z.literal('create_task'), title: z.string().trim().min(1).max(200), due: z.string().datetime().nullish() }),
+  z.object({ id: StepId, op: z.literal('create_task'), title: z.string().trim().min(1).max(200), due: IsoTime.nullish() }),
   z.object({ id: StepId, op: z.literal('create_note'), body: z.string().trim().min(1).max(2000), title: z.string().trim().min(1).max(200).nullish() }),
 ])
 
@@ -113,6 +116,8 @@ export type PlanContext = {
   primaryCurrency: string
   tz: string
   nowIso: string
+  /** How the request came in; tasks and notes the plan adds are marked with it. Defaults to 'manual'. */
+  source?: 'voice' | 'manual'
   /** Minor units in `currency` → minor units in the primary currency. */
   toPrimary: (amount: number, currency: string, occurredAt: string) => number
   /** People (archived too, so names still resolve for `owed`); only active ones can be named in a change. */
@@ -131,8 +136,8 @@ export type PlanChange = {
 /** A record a plan creates: a share ("Priya owes all of it"), a task or a note. */
 export type PlanCreate =
   | { kind: 'expense_share'; entityId: string; payload: { money_entry_id: string; person_id: string; amount: number; settled_at: null; settled_account_id: null; note: null } }
-  | { kind: 'task'; entityId: string; payload: { title: string; due_at: string | null; priority: 'medium'; completed_at: null; source: 'voice'; raw_input: null; tags: string[] } }
-  | { kind: 'note'; entityId: string; payload: { title: string | null; body: string; tags: string[]; occurred_at: string; source: 'voice' } }
+  | { kind: 'task'; entityId: string; payload: { title: string; due_at: string | null; priority: 'medium'; completed_at: null; source: 'voice' | 'manual'; raw_input: null; tags: string[] } }
+  | { kind: 'note'; entityId: string; payload: { title: string | null; body: string; tags: string[]; occurred_at: string; source: 'voice' | 'manual' } }
 
 /** One change step as the preview shows it: "File 6 entries under Food", "SWIGGY ×4, ZOMATO ×2 · ₹2,340". */
 export type PlanWrite = { stepId: string; label: string; done: string; detail: string; changes: PlanChange[]; creates: PlanCreate[] }
@@ -417,14 +422,17 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
         const creates: PlanCreate[] = []
         const covered: MoneyEntryRow[] = []
         let alreadyOwes = 0
+        let cappedLower = false
         for (const id of f.ids) {
           const e = working.get(id)!
           if (e.direction !== 'out') continue
           const onEntry = workingShares.filter(sh => sh.money_entry_id === id)
           if (onEntry.some(sh => sh.person_id === person.id)) { alreadyOwes++; continue }
           const left = e.amount - onEntry.reduce((t, sh) => t + sh.amount, 0)
-          const amount = Math.min(left, step.portion === 'half' ? Math.floor(e.amount / 2) : e.amount)
+          const wanted = step.portion === 'half' ? Math.floor(e.amount / 2) : e.amount
+          const amount = Math.min(left, wanted)
           if (amount <= 0) continue
+          if (amount < wanted) cappedLower = true
           const share = { money_entry_id: id, person_id: person.id, amount, settled_at: null, settled_account_id: null, note: null } as const
           const entityId = newId()
           creates.push({ kind: 'expense_share', entityId, payload: { ...share } })
@@ -435,7 +443,8 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
           const mine = creates.find(c => c.kind === 'expense_share' && c.payload.money_entry_id === e.id)!
           return t + ctx.toPrimary((mine.payload as { amount: number }).amount, e.currency, e.occurred_at)
         }, 0))
-        const how = step.portion === 'half' ? 'half' : 'all'
+        // Other people's shares can leave less than asked: then it is only "part of" it.
+        const how = cappedLower ? 'part' : step.portion === 'half' ? 'half' : 'all'
         recordWrite(step.id, `${person.name} owes ${how} of ${entriesWord(creates.length)}`,
           `${person.name} owes you ${owedTotal} for ${entriesWord(creates.length)}`,
           alreadyOwes > 0 ? `Nothing to change: ${person.name} already owes on these` : 'Nothing to change: nothing left to share on these', [], creates,
@@ -497,7 +506,7 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
         const due = step.due ?? null
         const create: PlanCreate = {
           kind: 'task', entityId: newId(),
-          payload: { title: step.title, due_at: due, priority: 'medium', completed_at: null, source: 'voice', raw_input: null, tags: [] },
+          payload: { title: step.title, due_at: due, priority: 'medium', completed_at: null, source: ctx.source ?? 'manual', raw_input: null, tags: [] },
         }
         recordWrite(step.id, `Add task “${step.title}”${due ? `, due ${formatDay(due, ctx.tz)}` : ''}`,
           `Added task “${step.title}”`, '', [], [create], due ? 'Goes on your Tasks list' : 'Goes on your Tasks list, no due date')
@@ -507,7 +516,7 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
         const title = step.title ?? null
         const create: PlanCreate = {
           kind: 'note', entityId: newId(),
-          payload: { title, body: step.body, tags: [], occurred_at: ctx.nowIso, source: 'voice' },
+          payload: { title, body: step.body, tags: [], occurred_at: ctx.nowIso, source: ctx.source ?? 'manual' },
         }
         const name = title ?? (step.body.length > 40 ? `${step.body.slice(0, 40)}…` : step.body)
         recordWrite(step.id, `Save note “${name}”`, `Saved note “${name}”`, '', [], [create],

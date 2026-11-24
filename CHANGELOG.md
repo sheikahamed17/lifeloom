@@ -9,6 +9,12 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+### Fixed
+- **Assistant plans:** tasks and notes a plan adds are marked as typed or spoken to match how you asked (they were always marked spoken).
+- **Assistant plans:** when other people's shares leave less than half of a spend, the preview says the person owes "part of" it instead of "half".
+- **Assistant plans:** a due date or period that the AI writes with a timezone offset ("09:00+05:30") is converted to UTC instead of failing the whole plan.
+- **Assistant plans:** the code that writes and undoes a plan moved out of the answer card into `src/lib/plan-write.ts`, which now has tests (skipping, sync between batches, going offline, a write failing part way, Undo leaving edited records alone).
+
 ## [1.7.0] — 2026-11-24
 
 **The assistant now understands the people you pay for.** One sentence can say

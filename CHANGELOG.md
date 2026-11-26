@@ -10,8 +10,8 @@ Each release is also published with notes on
 ## [Unreleased]
 
 ### Fixed
-- **Categories on a new device:** setting up a new phone or browser (or clearing site data) no longer undoes your category changes. The default categories used to be added before the first sync, and being newer they won over your own edits: a default you had renamed got its old name back and one you had deleted came back, on every device. They are now added only when the account has no categories at all, after the first sync. No migration.
-- **Categories on a new device:** the one-time duplicate cleanup now leaves alone a category whose name nothing else shares (one you added, or a renamed default). It used to re-create each of them under a new id, which dropped its colour, unarchived it and rewrote every entry filed in it.
+- **Categories on a new device:** setting up a new phone or browser (or clearing site data) no longer undoes your category changes. The default categories used to be added before the first sync, and being newer they won over your own edits: a default you had renamed got its old name back and one you had deleted came back, on every device. They are now added only when the account has no categories at all, after the first sync. If that sync fails, the app keeps trying (and tries at once when you're back online), so a new account still gets its categories without a reload. No migration.
+- **Categories on a new device:** the one-time duplicate cleanup now leaves alone a category whose name nothing else shares (one you added, or a renamed default). It used to re-create each of them under a new id, which dropped its colour, unarchived it and rewrote every entry filed in it. It also no longer merges a spend and an income category that share a name (a "Gift" you added for spending beside the income "Gift").
 
 ## [1.8.0] — 2026-11-26
 

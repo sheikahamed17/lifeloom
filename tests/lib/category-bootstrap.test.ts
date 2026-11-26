@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { db, resetDb } from '@/lib/dexie'
 import { applyLocalOp, generateOp } from '@/lib/sync-client'
 import { serializeHlc } from '@/lib/hlc'
-import { bootstrapCategories } from '@/lib/category-bootstrap'
+import { bootstrapCategories, keepBootstrapping } from '@/lib/category-bootstrap'
 import { DEFAULT_CATEGORIES } from '@/lib/seed-categories'
 import type { Op } from '@/types/ops'
 
@@ -67,5 +67,44 @@ describe('bootstrapCategories', () => {
 
     expect(await db.categories.count()).toBe(0)
     expect(await db.sync_meta.get('categories-deduped-v1')).toBeUndefined()
+  })
+
+  it('runs once when two starts overlap', async () => {
+    const sync = fakeSync([])
+
+    await Promise.all([bootstrapCategories({ userId: U, sync }), bootstrapCategories({ userId: U, sync })])
+
+    expect(await db.categories.count()).toBe(DEFAULT_CATEGORIES.length)
+    expect(await db.op_log.count()).toBe(DEFAULT_CATEGORIES.length)
+  })
+})
+
+describe('keepBootstrapping', () => {
+  beforeEach(async () => { await resetDb() })
+
+  it('tries again after a failed first sync, and seeds a new account once it gets through', async () => {
+    let fails = 2
+    const sync = vi.fn(async () => { if (fails-- > 0) throw new Error('offline') })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const stop = keepBootstrapping({ userId: U, sync, retryMs: [1, 1] })
+    await vi.waitFor(async () => expect(await db.categories.count()).toBe(DEFAULT_CATEGORIES.length))
+    stop()
+
+    expect(sync).toHaveBeenCalledTimes(4) // 2 failures, the first sync, the push of the seed
+  })
+
+  it('stops trying once stopped', async () => {
+    const sync = vi.fn(async () => { throw new Error('offline') })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const stop = keepBootstrapping({ userId: U, sync, retryMs: [1] })
+    await vi.waitFor(() => expect(sync).toHaveBeenCalled())
+    stop()
+    const calls = sync.mock.calls.length
+    await new Promise(r => setTimeout(r, 20))
+
+    expect(sync.mock.calls.length).toBe(calls)
+    expect(await db.categories.count()).toBe(0)
   })
 })

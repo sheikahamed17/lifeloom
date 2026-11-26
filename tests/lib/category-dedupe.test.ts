@@ -55,6 +55,19 @@ describe('planCategoryDedupe', () => {
     expect(planCategoryDedupe([cat('a', 'Eating out'), cat('b', 'Eating Out!')], u).tombstones.sort()).toEqual(['a', 'b'])
   })
 
+  it('never merges a spend and an income category that share a name', () => {
+    const empty = { canonical: [], remap: {}, tombstones: [], ruleUpdates: [] }
+    // A spend "Gift" you added beside the income "Gift" default.
+    expect(planCategoryDedupe([cat('cat-u1-gift', 'Gift', 'income'), cat('g1', 'Gift', 'spend')], u)).toEqual(empty)
+    // Two spend copies still don't fold into the income category that holds the id.
+    expect(planCategoryDedupe([cat('cat-u1-gift', 'Gift', 'income'), cat('g1', 'Gift', 'spend'), cat('g2', 'Gift', 'spend')], u)).toEqual(empty)
+    // With no canonical yet, the first kind to collapse claims it; the other kind's copies are left as they are.
+    const plan = planCategoryDedupe([cat('s1', 'Gift', 'spend'), cat('s2', 'Gift', 'spend'), cat('i1', 'Gift', 'income'), cat('i2', 'Gift', 'income')], u)
+    expect(plan.canonical.map(c => [c.id, c.kind])).toEqual([['cat-u1-gift', 'spend']])
+    expect(plan.remap).toEqual({ s1: 'cat-u1-gift', s2: 'cat-u1-gift' })
+    expect(plan.tombstones.sort()).toEqual(['s1', 's2'])
+  })
+
   it('empty input → empty plan', () => {
     expect(planCategoryDedupe([], u)).toEqual({ canonical: [], remap: {}, tombstones: [], ruleUpdates: [] })
   })

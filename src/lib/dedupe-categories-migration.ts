@@ -1,12 +1,13 @@
 import { db } from '@/lib/dexie'
 import { generateOp, applyLocalOp } from '@/lib/sync-client'
 import { planCategoryDedupe, type DedupeCat } from '@/lib/category-dedupe'
+import { DEFAULT_CATEGORIES } from '@/lib/seed-categories'
 
 const FLAG = 'categories-deduped-v1'
 
 /**
- * One-time client-side migration that collapses duplicate categories (from the
- * old random-uuid multi-device seed) onto one canonical id per name, remapping
+ * One-time client-side migration that collapses duplicate categories (copies of
+ * a default from the old random-uuid multi-device seed) into one, remapping
  * every money/recurring/budget reference and tombstoning the duplicates — all as
  * op-log ops so the change syncs.
  *
@@ -21,9 +22,9 @@ export async function runCategoryDedupeOnce({ userId }: { userId: string }): Pro
 
   const cats: DedupeCat[] = (await db.categories.where('user_id').equals(userId).toArray())
     .filter(c => !c.deleted_at)
-    .map(c => ({ id: c.id, name: c.name, kind: c.kind, icon: c.icon ?? null, sort_order: c.sort_order, match_merchants: c.match_merchants ?? null }))
+    .map(c => ({ id: c.id, name: c.name, kind: c.kind, icon: c.icon ?? null, sort_order: c.sort_order, color: c.color ?? null, is_archived: c.is_archived ?? 0, match_merchants: c.match_merchants ?? null }))
 
-  const plan = planCategoryDedupe(cats, userId)
+  const plan = planCategoryDedupe(cats, userId, DEFAULT_CATEGORIES)
 
   if (plan.tombstones.length === 0) {
     await db.sync_meta.put({ key: FLAG, value: new Date().toISOString() })
@@ -37,9 +38,13 @@ export async function runCategoryDedupeOnce({ userId }: { userId: string }): Pro
 
   // 1. Create the canonical categories that don't yet exist.
   for (const c of plan.canonical) {
-    await apply('category', c.id, 'create', { name: c.name, kind: c.kind, icon: c.icon, sort_order: c.sort_order, ...(c.match_merchants ? { match_merchants: c.match_merchants } : {}) })
+    await apply('category', c.id, 'create', {
+      name: c.name, kind: c.kind, icon: c.icon, sort_order: c.sort_order, is_archived: c.is_archived === 1 ? 1 : 0,
+      ...(c.color ? { color: c.color } : {}),
+      ...(c.match_merchants ? { match_merchants: c.match_merchants } : {}),
+    })
   }
-  // 1b. Canonical categories that already exist take on their copies' "always file" merchants.
+  // 1b. Surviving categories that already exist take on their copies' "always file" merchants.
   for (const u of plan.ruleUpdates) {
     await apply('category', u.id, 'update', { match_merchants: u.match_merchants })
   }

@@ -87,6 +87,18 @@ describe('runCategoryDedupeOnce', () => {
     expect(second.ran).toBe(false)
   })
 
+  it('the new canonical keeps the copies’ colour and archived state', async () => {
+    await op('category', 'r1', { name: 'Rent', kind: 'spend', icon: '🏠', sort_order: 2, color: '#c2410c', is_archived: 1 })
+    await op('category', 'r2', { name: 'Rent', kind: 'spend', icon: '🏠', sort_order: 2, is_archived: 1 })
+
+    await runCategoryDedupeOnce({ userId: U })
+
+    const rent = await db.categories.get('cat-u1-rent')
+    expect(rent?.deleted_at ?? null).toBeNull()
+    expect(rent?.color).toBe('#c2410c')
+    expect(rent?.is_archived).toBe(1)
+  })
+
   it('no-op on a clean (already-canonical) account', async () => {
     await op('category', 'cat-u1-rent', { name: 'Rent', kind: 'spend', icon: '🏠', sort_order: 2 })
     const res = await runCategoryDedupeOnce({ userId: U })

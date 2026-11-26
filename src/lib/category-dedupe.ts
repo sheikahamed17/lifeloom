@@ -4,7 +4,7 @@
 // with an empty local Dexie, so multi-device accounts accumulated N duplicate
 // sets (all synced via the op-log). Deterministic ids (`cat-{userId}-{slug}`)
 // make seeding idempotent across devices, and `planCategoryDedupe` computes the
-// collapse of existing duplicates onto one canonical id per name.
+// collapse of the old seed's duplicates (copies of one default) into one.
 
 import { mergedRuleMerchants } from '@/lib/category-rules'
 
@@ -23,71 +23,87 @@ export type DedupeCat = {
   kind: 'spend' | 'income'
   icon: string | null
   sort_order: number
-  /** "Always file" merchants (src/lib/category-rules.ts): carried onto the canonical id. */
+  color?: string | null
+  is_archived?: number | null
+  /** "Always file" merchants (src/lib/category-rules.ts): carried onto the surviving copy. */
   match_merchants?: string | null
 }
+
+/** A default category as the seed writes it (src/lib/seed-categories.ts). */
+export type DefaultCat = { name: string; kind: 'spend' | 'income' }
 
 export type DedupePlan = {
   /** Canonical categories that don't yet exist and must be created. */
   canonical: DedupeCat[]
-  /** oldCategoryId → canonicalId, for every existing category not already canonical. */
+  /** copyId → the id its entries move to, for every copy folded away. */
   remap: Record<string, string>
-  /** Existing category ids to tombstone (the non-canonical duplicates). */
+  /** Existing category ids to tombstone (the copies folded away). */
   tombstones: string[]
-  /** Canonical categories that already exist and take on a remapped copy's "always file" merchants. */
+  /** Surviving categories that already exist and take on the copies' "always file" merchants. */
   ruleUpdates: { id: string; match_merchants: string }[]
 }
 
 /**
- * Collapse duplicate categories (by name) onto one canonical id per name.
- * Idempotent: an already-canonical category yields no changes, and neither does
- * a category whose name nothing else shares (a custom or renamed one).
+ * Collapse the old seed's duplicates: two or more live copies of one default
+ * category (exactly its name and kind) fold into one.
+ *
+ * Only those. A category you added, a renamed default, names that differ only
+ * in case or punctuation, and a spend and an income category of the same name
+ * are left alone, because this runs again on every new device (its done-flag is
+ * per device) and a merge you didn't ask for would be repeated each time.
+ *
+ * The copies fold onto `cat-{user}-{slug}`: the copy already there, or a new
+ * category created with the copies' colour, icon and rules (archived only if
+ * every copy is). If that id is taken by something else (a default you renamed),
+ * they fold onto the copy with the smallest id instead, so the renamed category
+ * never takes them in. Idempotent: an already-collapsed account yields nothing.
  */
-export function planCategoryDedupe(cats: DedupeCat[], userId: string): DedupePlan {
+export function planCategoryDedupe(cats: DedupeCat[], userId: string, defaults: readonly DefaultCat[]): DedupePlan {
   const remap: Record<string, string> = {}
   const tombstones: string[] = []
-  const existingIds = new Set(cats.map(c => c.id))
-  const canonicalNeeded = new Map<string, DedupeCat>()
-  // An existing canonical's rules as they grow while copies fold into it.
-  const existing = new Map(cats.map(c => [c.id, c]))
-  const ruleUpdates = new Map<string, string>()
-  // How many live categories of the same kind share each canonical id. One
-  // alone is not a duplicate: re-creating it under the canonical id would only
-  // lose what the create doesn't carry (colour, archived) and rewrite every
-  // entry filed there. A spend and an income category of the same name are not
-  // duplicates either.
-  const sameKey = (c: DedupeCat) => `${c.kind}:${categoryId(userId, c.name)}`
-  const sharing = new Map<string, number>()
-  for (const c of cats) sharing.set(sameKey(c), (sharing.get(sameKey(c)) ?? 0) + 1)
+  const canonical: DedupeCat[] = []
+  const ruleUpdates: { id: string; match_merchants: string }[] = []
+  const live = new Map(cats.map(c => [c.id, c]))
+  const isDefault = new Set(defaults.map(d => `${d.kind}:${d.name}`))
 
+  const groups = new Map<string, DedupeCat[]>()
   for (const c of cats) {
-    const canonId = categoryId(userId, c.name)
-    if (c.id === canonId) continue // already canonical — leave it
-    if (sharing.get(sameKey(c)) === 1) continue // nothing to collapse it with — leave it
-    // The canonical id is held (or claimed) by a category of the other kind: leave this one.
-    const owner = existing.get(canonId) ?? canonicalNeeded.get(canonId)
-    if (owner && owner.kind !== c.kind) continue
-    remap[c.id] = canonId
-    tombstones.push(c.id)
-    // Create the canonical only if it doesn't already exist and isn't already queued.
-    if (!existingIds.has(canonId) && !canonicalNeeded.has(canonId)) {
-      canonicalNeeded.set(canonId, { id: canonId, name: c.name, kind: c.kind, icon: c.icon, sort_order: c.sort_order, match_merchants: c.match_merchants ?? null })
-      continue
-    }
-    // The canonical is there (or queued): it takes on this copy's rules too, so none are lost.
-    const queued = canonicalNeeded.get(canonId)
-    const target = queued ?? existing.get(canonId)!
-    const current = queued ? queued.match_merchants ?? null : ruleUpdates.get(canonId) ?? target.match_merchants ?? null
-    const merged = mergedRuleMerchants(c, { ...target, match_merchants: current })
-    if (!merged) continue
-    if (queued) queued.match_merchants = merged
-    else ruleUpdates.set(canonId, merged)
+    const key = `${c.kind}:${c.name}`
+    if (isDefault.has(key)) groups.set(key, [...(groups.get(key) ?? []), c])
   }
 
-  return {
-    canonical: [...canonicalNeeded.values()],
-    remap,
-    tombstones,
-    ruleUpdates: [...ruleUpdates].map(([id, match_merchants]) => ({ id, match_merchants })),
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const canonId = categoryId(userId, group[0].name)
+    const holder = live.get(canonId)
+    let target: DedupeCat
+    let created = false
+    if (holder && group.includes(holder)) target = holder
+    else if (holder) target = [...group].sort((a, b) => (a.id < b.id ? -1 : 1))[0]
+    else {
+      target = {
+        id: canonId,
+        name: group[0].name,
+        kind: group[0].kind,
+        icon: group.find(c => c.icon)?.icon ?? null,
+        sort_order: group[0].sort_order,
+        color: group.find(c => c.color)?.color ?? null,
+        is_archived: group.every(c => c.is_archived === 1) ? 1 : 0,
+        match_merchants: null,
+      }
+      created = true
+    }
+
+    let rules = target.match_merchants ?? null
+    for (const c of group) {
+      if (c.id === target.id) continue
+      remap[c.id] = target.id
+      tombstones.push(c.id)
+      rules = mergedRuleMerchants(c, { ...target, match_merchants: rules }) ?? rules
+    }
+    if (created) canonical.push({ ...target, match_merchants: rules })
+    else if (rules !== (target.match_merchants ?? null) && rules) ruleUpdates.push({ id: target.id, match_merchants: rules })
   }
+
+  return { canonical, remap, tombstones, ruleUpdates }
 }

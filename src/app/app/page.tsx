@@ -67,8 +67,7 @@ import { savedLabel } from '@/lib/capture-feedback'
 import { GlobalSearch } from '@/components/layout/global-search'
 import { TodayNudge } from '@/components/layout/today-nudge'
 import { HelpCard } from '@/components/shared/help-card'
-import { seedDefaultCategoriesIfEmpty } from '@/lib/seed-categories'
-import { runCategoryDedupeOnce } from '@/lib/dedupe-categories-migration'
+import { keepBootstrapping } from '@/lib/category-bootstrap'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import type { Allocation } from '@/lib/split-transaction'
 import { planSplitOfExisting } from '@/lib/split-edit'
@@ -226,14 +225,9 @@ function AppPageInner() {
 
   useEffect(() => {
     if (!user) return
-    seedDefaultCategoriesIfEmpty({ userId: user.id })
-      // Sync BEFORE dedupe: push a fresh seed and — crucially for already-seeded
-      // accounts (seeder returns 0) — pull the server's existing dupes so the
-      // migration sees the full set, not just what this device happened to cache.
-      .then(() => pushPullOnce({ userId: user.id }).catch(console.error))
-      .then(() => runCategoryDedupeOnce({ userId: user.id }))
-      .then(r => { if (r.ran && r.tombstoned > 0) pushPullOnce({ userId: user.id }).catch(console.error) })
-      .catch(err => console.error('seed/dedupe', err))
+    // Sync first, then seed only a new account, then the one-time duplicate
+    // cleanup; tried again until the first sync gets through.
+    return keepBootstrapping({ userId: user.id })
   }, [user])
 
   // Deep-link from an ingest push: /app?categorize=<id> → open that row's inline

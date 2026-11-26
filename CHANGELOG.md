@@ -9,6 +9,10 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+## [1.8.1] — 2026-11-26
+
+Fixes for categories on a new phone or browser. No migration.
+
 ### Fixed
 - **Categories on a new device:** setting up a new phone or browser (or clearing site data) no longer undoes your category changes. The default categories used to be added before the first sync, and being newer they won over your own edits: a default you had renamed got its old name back and one you had deleted came back, on every device. They are now added only when the account has no categories at all, after the first sync. If that sync fails, the app keeps trying (and tries at once when you're back online), so a new account still gets its categories without a reload. No migration.
 - **Categories on a new device:** the one-time duplicate cleanup now leaves alone a category whose name nothing else shares (one you added, or a renamed default). It used to re-create each of them under a new id, which dropped its colour, unarchived it and rewrote every entry filed in it. It also no longer merges a spend and an income category that share a name (a "Gift" you added for spending beside the income "Gift").
@@ -248,7 +252,8 @@ See the [v1.1.0 release notes](https://github.com/sheikahamed17/lifeloom/release
 First stable release — the clean starting line.
 See the [v1.0.0 release notes](https://github.com/sheikahamed17/lifeloom/releases/tag/v1.0.0).
 
-[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.8.0...main
+[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.8.1...main
+[1.8.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.1...v1.7.0

@@ -9,9 +9,16 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-11-26
+
+**Needs you learns how you file a merchant.** An imported entry from a
+merchant you always file the same way offers that category in one tap, and you
+can tell Lifeloom to file a merchant's new alerts automatically. Migration
+`0033_category_rules.sql`, applied by the deploy workflows.
+
 ### Added
 - **Needs you:** when your last filings at a merchant agree, an imported entry from that merchant offers the category to confirm in one tap ("INDBAZAAR · Usually Groceries · File as Groceries"). Several waiting entries at one merchant share one row ("File all 5 as Groceries", with one Undo), and "One by one" or "Other" still lets you choose. It looks at the latest 3 filings and needs at least 2, all in the same category, so a merchant you file both ways (Swiggy food vs Instamart groceries) keeps asking. Nothing is filed without your confirmation, and nothing new is stored: it works from entries you've already filed. No migration.
-- **Always file a merchant under a category:** when you choose a category in Needs you, you can tick "Always file “INDBAZAAR” under Groceries". The other entries waiting at that merchant are filed with it, and new email/SMS alerts from it are filed as they arrive (the push says "Filed under Groceries"). One Undo turns the rule off and unfiles what it filed. Settings → Categories shows each category's merchants ("Files INDBAZAAR automatically"), and Edit lets you remove one. A merchant has one rule at a time; money in is only filed under an income category, and a credit that may be someone paying you back is never offered a rule. Merging categories carries the rules across. **Migration `0033_category_rules.sql`** (adds `categories.match_merchants`); the deploy workflows apply it.
+- **Always file a merchant under a category:** when you choose a category in Needs you, you can tick "Always file “INDBAZAAR” under Groceries". The other entries waiting at that merchant are filed with it, and new email/SMS alerts from it are filed as they arrive (the push says "Filed under Groceries"). One Undo turns the rule off and unfiles what it filed. Settings → Categories shows each category's merchants ("Files automatically: INDBAZAAR"), and Edit lets you remove one. A merchant has one rule at a time; money in is only filed under an income category, and a credit that may be someone paying you back is never offered a rule. Merging categories carries the rules across. **Migration `0033_category_rules.sql`** (adds `categories.match_merchants`); the deploy workflows apply it.
 
 ## [1.7.1] — 2026-11-24
 
@@ -237,7 +244,8 @@ See the [v1.1.0 release notes](https://github.com/sheikahamed17/lifeloom/release
 First stable release — the clean starting line.
 See the [v1.0.0 release notes](https://github.com/sheikahamed17/lifeloom/releases/tag/v1.0.0).
 
-[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.1...main
+[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.8.0...main
+[1.8.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.6.0...v1.6.1

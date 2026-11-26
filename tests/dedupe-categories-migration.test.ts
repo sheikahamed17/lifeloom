@@ -28,11 +28,11 @@ describe('runCategoryDedupeOnce', () => {
     const res = await runCategoryDedupeOnce({ userId: U })
 
     expect(res.ran).toBe(true)
-    expect(res.tombstoned).toBe(3) // r1, r2, f1
+    expect(res.tombstoned).toBe(2) // r1, r2; Food has no copy, so it keeps its id
 
     // Live categories collapsed to one canonical per name
     const live = (await db.categories.where('user_id').equals(U).toArray()).filter(c => !c.deleted_at)
-    expect(live.map(c => c.id).sort()).toEqual(['cat-u1-food', 'cat-u1-rent'])
+    expect(live.map(c => c.id).sort()).toEqual(['cat-u1-rent', 'f1'])
 
     // Money remapped to canonical Rent
     const m = await db.money_entries.get('m1')

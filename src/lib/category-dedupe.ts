@@ -40,7 +40,8 @@ export type DedupePlan = {
 
 /**
  * Collapse duplicate categories (by name) onto one canonical id per name.
- * Idempotent: an already-canonical category yields no changes.
+ * Idempotent: an already-canonical category yields no changes, and neither does
+ * a category whose name nothing else shares (a custom or renamed one).
  */
 export function planCategoryDedupe(cats: DedupeCat[], userId: string): DedupePlan {
   const remap: Record<string, string> = {}
@@ -50,10 +51,16 @@ export function planCategoryDedupe(cats: DedupeCat[], userId: string): DedupePla
   // An existing canonical's rules as they grow while copies fold into it.
   const existing = new Map(cats.map(c => [c.id, c]))
   const ruleUpdates = new Map<string, string>()
+  // How many live categories share each canonical id. One alone is not a
+  // duplicate: re-creating it under the canonical id would only lose what the
+  // create doesn't carry (colour, archived) and rewrite every entry filed there.
+  const sharing = new Map<string, number>()
+  for (const c of cats) sharing.set(categoryId(userId, c.name), (sharing.get(categoryId(userId, c.name)) ?? 0) + 1)
 
   for (const c of cats) {
     const canonId = categoryId(userId, c.name)
     if (c.id === canonId) continue // already canonical — leave it
+    if (sharing.get(canonId) === 1) continue // nothing to collapse it with — leave it
     remap[c.id] = canonId
     tombstones.push(c.id)
     // Create the canonical only if it doesn't already exist and isn't already queued.

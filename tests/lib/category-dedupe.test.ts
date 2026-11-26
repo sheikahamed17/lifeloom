@@ -23,11 +23,9 @@ describe('planCategoryDedupe', () => {
   it('collapses duplicate names to one canonical id + remaps + tombstones the rest', () => {
     const cats = [cat('r1', 'Rent', 'spend', 2), cat('r2', 'Rent', 'spend', 2), cat('f1', 'Food', 'spend', 0)]
     const plan = planCategoryDedupe(cats, u)
-    expect(plan.remap['r1']).toBe('cat-u1-rent')
-    expect(plan.remap['r2']).toBe('cat-u1-rent')
-    expect(plan.remap['f1']).toBe('cat-u1-food')
-    expect(plan.tombstones.sort()).toEqual(['f1', 'r1', 'r2'])
-    expect(plan.canonical.map(c => c.id).sort()).toEqual(['cat-u1-food', 'cat-u1-rent'])
+    expect(plan.remap).toEqual({ r1: 'cat-u1-rent', r2: 'cat-u1-rent' })
+    expect(plan.tombstones.sort()).toEqual(['r1', 'r2'])
+    expect(plan.canonical.map(c => c.id)).toEqual(['cat-u1-rent'])
     const rent = plan.canonical.find(c => c.id === 'cat-u1-rent')!
     expect(rent.name).toBe('Rent')
     expect(rent.kind).toBe('spend')
@@ -47,6 +45,14 @@ describe('planCategoryDedupe', () => {
     expect(plan.remap).toEqual({ r2: 'cat-u1-rent' })
     expect(plan.tombstones).toEqual(['r2'])
     expect(plan.canonical).toEqual([]) // canonical already present — don't recreate
+  })
+
+  it('leaves a category alone when nothing else shares its name (custom, or a renamed default)', () => {
+    const pets = cat('7f3a-uuid', 'Pets', 'spend', 9)
+    const renamed = cat('cat-u1-food', 'Dining', 'spend', 0)
+    expect(planCategoryDedupe([pets, renamed], u)).toEqual({ canonical: [], remap: {}, tombstones: [], ruleUpdates: [] })
+    // Names that differ only in case or punctuation share a canonical id, so they still collapse.
+    expect(planCategoryDedupe([cat('a', 'Eating out'), cat('b', 'Eating Out!')], u).tombstones.sort()).toEqual(['a', 'b'])
   })
 
   it('empty input → empty plan', () => {

@@ -11,6 +11,7 @@ Each release is also published with notes on
 
 ### Added
 - **Needs you:** when your last filings at a merchant agree, an imported entry from that merchant offers the category to confirm in one tap ("INDBAZAAR · Usually Groceries · File as Groceries"). Several waiting entries at one merchant share one row ("File all 5 as Groceries", with one Undo), and "One by one" or "Other" still lets you choose. It looks at the latest 3 filings and needs at least 2, all in the same category, so a merchant you file both ways (Swiggy food vs Instamart groceries) keeps asking. Nothing is filed without your confirmation, and nothing new is stored: it works from entries you've already filed. No migration.
+- **Always file a merchant under a category:** when you choose a category in Needs you, you can tick "Always file “INDBAZAAR” under Groceries". The other entries waiting at that merchant are filed with it, and new email/SMS alerts from it are filed as they arrive (the push says "Filed under Groceries"). One Undo turns the rule off and unfiles what it filed. Settings → Categories shows each category's merchants ("Files INDBAZAAR automatically"), and Edit lets you remove one. A merchant has one rule at a time; money in is only filed under an income category, and a credit that may be someone paying you back is never offered a rule. Merging categories carries the rules across. **Migration `0033_category_rules.sql`** (adds `categories.match_merchants`); the deploy workflows apply it.
 
 ## [1.7.1] — 2026-11-24
 

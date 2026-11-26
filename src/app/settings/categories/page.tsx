@@ -8,6 +8,7 @@ import { useCategories } from '@/hooks/use-categories'
 import { useArchivedCategories } from '@/hooks/use-archived-categories'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import { planCategoryMerge } from '@/lib/category-merge'
+import { mergedRuleMerchants, ruleMerchants, withoutRuleMerchant } from '@/lib/category-rules'
 import { db } from '@/lib/dexie'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -23,7 +24,7 @@ import { UndoProvider, useUndo } from '@/components/providers/undo-provider'
 import type { CategoryRow } from '@/lib/dexie'
 
 const BACK = { href: '/settings', label: 'Settings' }
-const DESCRIPTION = 'Add, rename, merge and archive spend and income categories.'
+const DESCRIPTION = 'Add, rename, merge and archive spend and income categories, and see which merchants each one files automatically.'
 
 export default function CategoriesPage() {
   return (
@@ -74,7 +75,13 @@ function CategoriesPageInner() {
       for (const op of ops) {
         await applyLocalOp(await generateOp({ entity_kind: op.entity_kind, entity_id: op.entity_id, op_type: op.op_type, payload: op.payload, user_id: userId }))
       }
+      // The merged category's "always file" merchants move to the one it merged into.
+      const source = categories.find(c => c.id === sourceId)
       const targetCategory = categories.find(c => c.id === targetId)
+      const rules = source && targetCategory ? mergedRuleMerchants(source, targetCategory) : null
+      if (rules) {
+        await applyLocalOp(await generateOp({ entity_kind: 'category', entity_id: targetId, op_type: 'update', payload: { match_merchants: rules }, user_id: userId }))
+      }
       undo.push(`Merged into ${targetCategory?.name ?? 'the other category'}: moved ${movedCount} ${movedCount === 1 ? 'entry' : 'entries'}`)
       setMergingId(null)
       setMergeTargetId(null)
@@ -116,13 +123,34 @@ function CategoriesPageInner() {
   }
 
   async function archiveCategory(id: string) {
-    const name = categories.find(c => c.id === id)?.name
+    const c = categories.find(x => x.id === id)
     await updateCategory(id, { is_archived: 1 })
-    undo.push(`Archived ${name ?? 'category'}`, () => restoreCategory(id))
+    // An archived category's "always file" merchants stop filing until it is restored.
+    const paused = ruleMerchants(c?.match_merchants).length > 0 ? '. Its automatic filing is paused' : ''
+    undo.push(`Archived ${c?.name ?? 'category'}${paused}`, () => restoreCategory(id))
   }
 
   async function restoreCategory(id: string) {
     await updateCategory(id, { is_archived: 0 })
+  }
+
+  // Stop filing `removed` under this category automatically (saved from the Edit
+  // form). Works from the stored value, not the rendered one; undo puts it back
+  // unless the rules were changed again meanwhile.
+  async function removeRules(c: CategoryRow, removed: string[]) {
+    if (!userId || removed.length === 0) return
+    const before = (await db.categories.get(c.id))?.match_merchants ?? null
+    let after: string | null = before
+    for (const m of removed) {
+      const next = withoutRuleMerchant(after, m)
+      if (next !== undefined) after = next
+    }
+    if (after === before) return
+    await updateCategory(c.id, { match_merchants: after })
+    const what = removed.length === 1 ? removed[0] : `${removed.length} merchants`
+    undo.push(`${what} won’t be filed under ${c.name} automatically`, async () => {
+      if (((await db.categories.get(c.id))?.match_merchants ?? null) === after) await updateCategory(c.id, { match_merchants: before })
+    })
   }
 
   if (!userId) {
@@ -141,6 +169,7 @@ function CategoriesPageInner() {
         allCategories={categories}
         onArchive={archiveCategory}
         onUpdate={updateCategory}
+        onRemoveRules={removeRules}
         mergingId={mergingId}
         mergeTargetId={mergeTargetId}
         onMergeChange={setMergingId}
@@ -154,6 +183,7 @@ function CategoriesPageInner() {
         allCategories={categories}
         onArchive={archiveCategory}
         onUpdate={updateCategory}
+        onRemoveRules={removeRules}
         mergingId={mergingId}
         mergeTargetId={mergeTargetId}
         onMergeChange={setMergingId}
@@ -194,6 +224,7 @@ function CategorySection({
   allCategories,
   onArchive,
   onUpdate,
+  onRemoveRules,
   mergingId,
   mergeTargetId,
   onMergeChange,
@@ -206,6 +237,7 @@ function CategorySection({
   allCategories: ReturnType<typeof useCategories>
   onArchive: (id: string) => void
   onUpdate: (id: string, payload: Record<string, string | number | null>) => void
+  onRemoveRules: (c: CategoryRow, removed: string[]) => Promise<void>
   mergingId: string | null
   mergeTargetId: string | null
   onMergeChange: (id: string | null) => void
@@ -215,20 +247,32 @@ function CategorySection({
 }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
+  // "Always file" merchants taken off in the Edit form; written on Save, dropped on Cancel.
+  const [removedRules, setRemovedRules] = useState<string[]>([])
   const [menuFor, setMenuFor] = useState<string | null>(null)
 
   function startEdit(c: CategoryRow) {
     setEditingId(c.id)
     setEditName(c.name)
+    setRemovedRules([])
     onMergeChange(null)
   }
 
-  async function saveEdit(id: string) {
+  async function saveEdit(c: CategoryRow) {
     const trimmed = editName.trim()
     if (!trimmed) return
     // The emoji field is gone from the form; the stored icon is passed through unchanged.
-    await onUpdate(id, { name: trimmed, icon: categories.find(c => c.id === id)?.icon ?? null })
+    await onUpdate(c.id, { name: trimmed, icon: c.icon ?? null })
+    await onRemoveRules({ ...c, name: trimmed }, removedRules)
     setEditingId(null)
+  }
+
+  // The Remove just pressed unmounts: focus the next one, or the name field when none are left.
+  function removeRule(c: CategoryRow, merchant: string, left: string[]) {
+    const i = left.indexOf(merchant)
+    const next = left[i + 1] ?? left[i - 1]
+    setRemovedRules(r => [...r, merchant])
+    requestAnimationFrame(() => document.getElementById(next ? ruleButtonId(c.id, next) : `cat-edit-${c.id}`)?.focus())
   }
 
   function startMerge(c: CategoryRow) {
@@ -249,7 +293,9 @@ function CategorySection({
         {categories.map(c => {
           const sameKindActive = allCategories.filter(cat => cat.kind === c.kind)
           const canMerge = sameKindActive.length >= 2
+          const rules = ruleMerchants(c.match_merchants)
           if (editingId === c.id) {
+            const left = rules.filter(m => !removedRules.includes(m))
             return (
               <li key={c.id} className="flex flex-col gap-3 border-b border-border py-4">
                 <FormField label="Name" htmlFor={`cat-edit-${c.id}`}>
@@ -262,8 +308,25 @@ function CategorySection({
                     aria-label={`New name for ${c.name}`}
                   />
                 </FormField>
+                {rules.length > 0 && (
+                  <div className="flex flex-col">
+                    <p id={`cat-rules-${c.id}`} className="text-[13px] font-medium text-muted-foreground">
+                      {left.length > 0 ? 'New alerts from these merchants are filed here automatically' : 'Nothing will be filed here automatically once you save'}
+                    </p>
+                    {left.length > 0 && (
+                      <ul aria-labelledby={`cat-rules-${c.id}`}>
+                        {left.map(m => (
+                          <li key={m} className="flex min-h-[52px] items-center justify-between gap-3 border-b border-border">
+                            <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{m}</span>
+                            <Button id={ruleButtonId(c.id, m)} variant="link" className="shrink-0 px-1" onClick={() => removeRule(c, m, left)} aria-label={`Stop filing ${m} under ${c.name} automatically`}>Remove</Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-2">
-                  <Button onClick={() => saveEdit(c.id)}>Save</Button>
+                  <Button onClick={() => saveEdit(c)}>Save</Button>
                   <Button variant="outline" onClick={() => setEditingId(null)}>Cancel</Button>
                 </div>
               </li>
@@ -302,7 +365,12 @@ function CategorySection({
           }
           return (
             <li key={c.id} className="flex min-h-[52px] items-center justify-between gap-3 border-b border-border">
-              <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{c.name}</span>
+              <span className="flex min-w-0 flex-1 flex-col py-2">
+                <span className="truncate text-[15px] font-medium">{c.name}</span>
+                {rules.length > 0 && (
+                  <span className="truncate text-[13px] text-muted-foreground">Files automatically: {rules.join(', ')}</span>
+                )}
+              </span>
               <div className="-mr-2.5 flex shrink-0">
                 <RowMenu
                   label={`Actions for ${c.name}`}
@@ -342,4 +410,9 @@ function ArchivedSection({
       </ul>
     </ArchivedCollapsible>
   )
+}
+
+/** The DOM id of a merchant's Remove button in a category's Edit form. */
+function ruleButtonId(categoryId: string, merchant: string): string {
+  return `cat-rule-${categoryId}-${merchant.replace(/[^\p{L}\p{N}]+/gu, '-')}`
 }

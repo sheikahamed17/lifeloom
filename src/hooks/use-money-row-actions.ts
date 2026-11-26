@@ -13,6 +13,7 @@ import { formatMinor } from '@/lib/currency'
 import type { ShareDraftRow } from '@/lib/share-edit'
 import { withMatchName } from '@/lib/people-match'
 import { resurrectPayload } from '@/lib/undo-delete'
+import { planAlwaysFile } from '@/lib/category-rules'
 
 /**
  * The fixes an imported entry can need, shared by the Needs-you queue and
@@ -53,6 +54,48 @@ export function useMoneyRowActions(userId: string) {
     undo.push(written.length === 1 ? `Filed under ${categoryName}` : `Filed ${written.length} under ${categoryName}`, async () => {
       await writeCategory(userId, written, row => row.category_id === categoryId, null)
     })
+  }, [userId, undo])
+
+  // "Always file <merchant> under <category>": turns the rule on (taking the
+  // merchant off any other category's rules) and files `list`, the entries
+  // waiting at that merchant now; the ingest endpoint files new alerts from
+  // then on. One undo turns the rule off again and unfiles what this filed.
+  const alwaysFile = useCallback(async (list: MoneyEntryRow[], merchant: string, categoryId: string, categoryName: string) => {
+    let undoRules: (() => Promise<void>) | null = null
+    try {
+      const categories = await db.categories.where('user_id').equals(userId).toArray()
+      const target = categories.find(c => c.id === categoryId)
+      if (!target) throw new Error(`no category ${categoryId}`)
+      const changes = planAlwaysFile(merchant, target, categories)
+      // `undoing` puts the old rules back, only where nothing else has changed them since.
+      const writeRules = async (undoing: boolean) => {
+        for (const ch of changes) {
+          if (undoing && ((await db.categories.get(ch.id))?.match_merchants ?? null) !== ch.after) continue
+          await applyLocalOp(await generateOp({
+            entity_kind: 'category', entity_id: ch.id,
+            op_type: 'update', payload: { match_merchants: undoing ? ch.before : ch.after },
+            user_id: userId,
+          }))
+        }
+      }
+      await writeRules(false)
+      undoRules = () => writeRules(true)
+      const written = await writeCategory(userId, list.map(e => e.id), row => !row.category_id && !row.settles_person_id, categoryId)
+      if (written.length === 0) pushPullOnce({ userId }).catch(err => console.error('sync', err))
+      const name = merchant.trim()
+      undo.push(`${written.length > 1 ? `Filed ${written.length}` : 'Filed'} under ${categoryName}. New ${name} alerts will be too`, async () => {
+        await writeRules(true)
+        const unfiled = await writeCategory(userId, written, row => row.category_id === categoryId, null)
+        if (unfiled.length === 0) pushPullOnce({ userId }).catch(err => console.error('sync', err))
+      })
+    } catch (err) {
+      console.error('always file', err)
+      // The rule may already be on even though filing failed: say so, and let it be undone.
+      if (undoRules) {
+        pushPullOnce({ userId }).catch(e => console.error('sync', e))
+        undo.push(`New ${merchant.trim()} alerts will be filed under ${categoryName}, but the waiting ones couldn’t be filed`, undoRules)
+      } else undo.push('Couldn’t save that rule. Try again.')
+    }
   }, [userId, undo])
 
   // Tag this entry to `acc`, remember `last4` as one of acc's hints (unless its
@@ -163,7 +206,7 @@ export function useMoneyRowActions(userId: string) {
     }
   }, [userId, undo])
 
-  return { setCategory, fileUnder, linkCard, paidFor, markRepayment, activeAccounts }
+  return { setCategory, fileUnder, alwaysFile, linkCard, paidFor, markRepayment, activeAccounts }
 }
 
 // Max money ops before each sync: a batch must never send hundreds of ops in

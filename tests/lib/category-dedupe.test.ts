@@ -50,6 +50,21 @@ describe('planCategoryDedupe', () => {
   })
 
   it('empty input → empty plan', () => {
-    expect(planCategoryDedupe([], u)).toEqual({ canonical: [], remap: {}, tombstones: [] })
+    expect(planCategoryDedupe([], u)).toEqual({ canonical: [], remap: {}, tombstones: [], ruleUpdates: [] })
+  })
+
+  it('carries "always file" merchants onto the canonical, created or already there', () => {
+    const pets = { ...cat('p1', 'Pets', 'spend', 3), match_merchants: '["PETSHOP"]' }
+    const pets2 = { ...cat('p2', 'Pets', 'spend', 3), match_merchants: '["VET CLINIC","PETSHOP"]' }
+    const created = planCategoryDedupe([pets, pets2], u)
+    expect(created.canonical).toEqual([{ id: 'cat-u1-pets', name: 'Pets', kind: 'spend', icon: '🏠', sort_order: 3, match_merchants: '["PETSHOP","VET CLINIC"]' }])
+    expect(created.ruleUpdates).toEqual([])
+
+    const canon = { ...cat('cat-u1-pets', 'Pets', 'spend', 3), match_merchants: '["DOGFOOD"]' }
+    const folded = planCategoryDedupe([canon, pets, pets2], u)
+    expect(folded.canonical).toEqual([])
+    expect(folded.ruleUpdates).toEqual([{ id: 'cat-u1-pets', match_merchants: '["DOGFOOD","PETSHOP","VET CLINIC"]' }])
+    // Nothing new to carry: no update.
+    expect(planCategoryDedupe([{ ...canon, match_merchants: '["PETSHOP"]' }, pets], u).ruleUpdates).toEqual([])
   })
 })

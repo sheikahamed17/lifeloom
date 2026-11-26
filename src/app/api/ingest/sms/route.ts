@@ -12,6 +12,7 @@ import { materializeRow } from '@/lib/materialize'
 import { ingestNotification } from '@/lib/ingest-notification'
 import { sendPushToUser } from '@/lib/web-push'
 import { matchAccountFromText, type MatchableAccount } from '@/lib/account-match'
+import { ruleCategory } from '@/lib/category-rules'
 import type { Op } from '@/types/ops'
 
 export const dynamic = 'force-dynamic'
@@ -72,6 +73,23 @@ export async function POST(req: Request) {
     }
   }
 
+  // "Always file INDBAZAAR under Groceries": a rule the owner turned on files the
+  // entry as it arrives. Best-effort like the account match: a failed lookup
+  // leaves it unfiled, and it waits in Needs you as before.
+  let filedUnder: string | null = null
+  if (payload?.merchant) {
+    try {
+      const cats = await db.selectFrom('categories')
+        .where('user_id', '=', userId).where('deleted_at', 'is', null).where('is_archived', '=', 0)
+        .where('match_merchants', 'is not', null)
+        .select(['id', 'name', 'kind', 'sort_order', 'match_merchants']).execute()
+      const rule = ruleCategory(payload.merchant, payload.direction, cats)
+      if (rule) { payload.category_id = rule.id; filedUnder = rule.name }
+    } catch (err) {
+      console.warn('sms-ingest category rule skipped', err)
+    }
+  }
+
   // Token-gated dry-run: return exactly what the parser extracted, write NO op.
   if (dryRun) return NextResponse.json({ ok: true, dryRun: true, agentOut, payload })
   if (!payload) return NextResponse.json({ ok: true, added: false })
@@ -113,7 +131,7 @@ export async function POST(req: Request) {
   // Best-effort: a push failure must not fail the ingest, the entry already exists.
   try {
     const note = ingestNotification(
-      { amount: payload.amount, currency: payload.currency, direction: payload.direction, merchant: payload.merchant ?? null },
+      { amount: payload.amount, currency: payload.currency, direction: payload.direction, merchant: payload.merchant ?? null, filedUnder },
       op.entity_id,
     )
     await db.insertInto('push_notifications').values({

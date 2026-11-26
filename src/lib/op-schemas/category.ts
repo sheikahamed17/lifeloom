@@ -7,6 +7,8 @@ export const CategoryPayloadSchema = z.object({
   color: z.string().max(40).nullable().optional(),
   sort_order: z.number().int().nonnegative(),
   is_archived: z.union([z.literal(0), z.literal(1)]).optional(),
+  // JSON array of merchants filed here automatically (src/lib/category-rules.ts).
+  match_merchants: z.string().max(1000).nullable().optional(),
 })
 
 export type CategoryPayload = z.infer<typeof CategoryPayloadSchema>

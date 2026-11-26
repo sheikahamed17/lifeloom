@@ -21,7 +21,7 @@ export async function runCategoryDedupeOnce({ userId }: { userId: string }): Pro
 
   const cats: DedupeCat[] = (await db.categories.where('user_id').equals(userId).toArray())
     .filter(c => !c.deleted_at)
-    .map(c => ({ id: c.id, name: c.name, kind: c.kind, icon: c.icon ?? null, sort_order: c.sort_order }))
+    .map(c => ({ id: c.id, name: c.name, kind: c.kind, icon: c.icon ?? null, sort_order: c.sort_order, match_merchants: c.match_merchants ?? null }))
 
   const plan = planCategoryDedupe(cats, userId)
 
@@ -37,7 +37,11 @@ export async function runCategoryDedupeOnce({ userId }: { userId: string }): Pro
 
   // 1. Create the canonical categories that don't yet exist.
   for (const c of plan.canonical) {
-    await apply('category', c.id, 'create', { name: c.name, kind: c.kind, icon: c.icon, sort_order: c.sort_order })
+    await apply('category', c.id, 'create', { name: c.name, kind: c.kind, icon: c.icon, sort_order: c.sort_order, ...(c.match_merchants ? { match_merchants: c.match_merchants } : {}) })
+  }
+  // 1b. Canonical categories that already exist take on their copies' "always file" merchants.
+  for (const u of plan.ruleUpdates) {
+    await apply('category', u.id, 'update', { match_merchants: u.match_merchants })
   }
   // 2. Remap money entries onto the canonical category.
   const money = (await db.money_entries.where('user_id').equals(userId).toArray()).filter(m => !m.deleted_at)

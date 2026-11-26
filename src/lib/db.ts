@@ -93,6 +93,7 @@ export interface CategoryTable {
   color: string | null
   sort_order: number
   is_archived: number
+  match_merchants: string | null
   field_hlcs: string
   deleted_at: string | null
   created_at: string

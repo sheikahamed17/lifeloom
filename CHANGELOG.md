@@ -9,6 +9,9 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+### Fixed
+- **Categories on a new device:** the one-time duplicate cleanup now merges only copies of a default category (two "Rent", say), with exactly its name and kind. It runs again on every new device, so it used to repeat merges you hadn't asked for: your own categories of the same name, and names that differ only in case or punctuation ("Eating out" and "Eating Out!"). Copies of a default you renamed are merged with each other, no longer into the renamed category, and a merged category keeps the copies' colour (and stays archived if they all were). No migration.
+
 ## [1.8.1] — 2026-11-26
 
 Fixes for categories on a new phone or browser. No migration.

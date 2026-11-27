@@ -58,9 +58,11 @@ export async function generateOp(input: {
   }
 }
 
-export async function applyLocalOp(op: Op): Promise<void> {
-  if (await db.op_log.get(op.id)) return   // fast path: already applied
+/** Apply `op` to the local store. True when it was new here; false when this device already had it. */
+export async function applyLocalOp(op: Op): Promise<boolean> {
+  if (await db.op_log.get(op.id)) return false   // fast path: already applied
 
+  let added = false
   await db.transaction(
     'rw',
     [db.op_log, db.widgets, db.money_entries, db.recurring_rules, db.categories, db.tasks, db.insights, db.learning_entries, db.note_entries, db.budgets, db.accounts, db.goals, db.transfers, db.habits, db.habit_logs, db.journal_entries, db.projects, db.people, db.expense_shares],
@@ -70,6 +72,7 @@ export async function applyLocalOp(op: Op): Promise<void> {
       // first applies it (the check above alone raced into a ConstraintError).
       if (await db.op_log.get(op.id)) return
       await db.op_log.add(op)
+      added = true
 
       switch (op.entity_kind) {
         case 'widget': {
@@ -183,6 +186,7 @@ export async function applyLocalOp(op: Op): Promise<void> {
       }
     },
   )
+  return added
 }
 
 export async function getPendingOps(): Promise<Op[]> {
@@ -207,16 +211,19 @@ async function markSynced(opIds: string[]) {
 /**
  * Ops the server refused (values that can't be right). They stay on this device
  * only; keep the last 50 with their reasons so the gap is diagnosable instead of
- * silent (Settings › Data can surface `sync_meta.rejected_ops`).
+ * silent (Settings › Data can surface `sync_meta.rejected_ops`). Pulled ops this
+ * device couldn't apply go to `sync_meta.skipped_ops` the same way.
  */
-async function recordRejected(rejected: Array<{ id: string; reason: string }>) {
-  for (const r of rejected) console.warn('[sync] server refused op', r.id, r.reason)
+async function recordRejected(rejected: Array<{ id: string; reason: string }>, key: 'rejected_ops' | 'skipped_ops' = 'rejected_ops') {
+  for (const r of rejected) console.warn(key === 'rejected_ops' ? '[sync] server refused op' : '[sync] skipped an op that could not be applied', r.id, r.reason)
   await db.transaction('rw', db.sync_meta, async () => {
-    const existing = (await db.sync_meta.get('rejected_ops'))?.value
-    const list: Array<{ id: string; reason: string; at: string }> = existing ? JSON.parse(existing) : []
+    const existing = (await db.sync_meta.get(key))?.value
+    // A skipped op is pulled again while it's inside the cursor's overlap: keep one entry per op.
+    const list: Array<{ id: string; reason: string; at: string }> = (existing ? JSON.parse(existing) as Array<{ id: string; reason: string; at: string }> : [])
+      .filter(e => !rejected.some(r => r.id === e.id))
     const at = new Date().toISOString()
     for (const r of rejected) list.push({ ...r, at })
-    await db.sync_meta.put({ key: 'rejected_ops', value: JSON.stringify(list.slice(-50)) })
+    await db.sync_meta.put({ key, value: JSON.stringify(list.slice(-50)) })
   })
 }
 
@@ -273,10 +280,22 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
     rejected?: Array<{ id: string; reason: string }>
   }
 
-  // Apply server ops locally
+  // Apply server ops locally. One that can't be applied is skipped and recorded:
+  // throwing here would skip the cursor write below, so every retry would pull
+  // the same op and fail again, and this device would never sync again.
+  // `received` counts only ops new to this device: the server re-sends the last
+  // few minutes every time (src/lib/sync-server.ts), and background sync keeps
+  // pulling until a round receives nothing.
+  const skipped: Array<{ id: string; reason: string }> = []
+  let received = 0
   for (const op of body.new_ops_from_server) {
-    await applyLocalOp(op)
+    try {
+      if (await applyLocalOp(op)) received++
+    } catch (err) {
+      skipped.push({ id: op.id, reason: `could not apply: ${(err as Error)?.message ?? String(err)}` })
+    }
   }
+  if (skipped.length) await recordRejected(skipped, 'skipped_ops')
 
   // Ops pulled from the server are already there: mark them synced so they are
   // never pushed back (that used to queue a whole bootstrap ahead of new edits).
@@ -286,5 +305,5 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
 
   // Another round only if this one made progress and more is waiting.
   const more = allPending.length > pending.length && body.applied_ack.length > 0
-  return { applied: body.applied_ack.length, received: body.new_ops_from_server.length, more }
+  return { applied: body.applied_ack.length, received, more }
 }

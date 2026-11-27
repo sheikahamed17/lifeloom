@@ -68,3 +68,13 @@ export const IANA_TIMEZONES: readonly string[] = [
   'Pacific/Noumea', 'Pacific/Pago_Pago', 'Pacific/Pitcairn', 'Pacific/Tahiti',
   'Pacific/Tarawa', 'Pacific/Tongatapu', 'Pacific/Wake',
 ] as const
+
+/** True when the runtime knows `tz` as an IANA time zone (any zone, not only the list above). */
+export function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
+}

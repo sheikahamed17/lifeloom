@@ -4,6 +4,7 @@ import { magicLink } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
 import { kyselyAdapter } from '@better-auth/kysely-adapter'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
+import { sql } from 'kysely'
 import { z } from '@/lib/z'
 import { createDb } from '@/lib/db'
 import { sendMagicLinkEmail } from '@/lib/email'
@@ -32,12 +33,13 @@ type AuthEnvBindings = {
   BETTER_AUTH_URL?: string
   RESEND_API_KEY?: string
   EMAIL_FROM?: string
+  OWNER_EMAIL?: string            // optional: the only address that may sign in or become the owner
   AUTH_VALIDATE_SCHEMA?: string   // 'true' → Better Auth's per-request schema check (tests only)
 }
 
 // Lifeloom is single-user: the first account created (the /setup wizard) is the
 // instance's owner, and no other account is created after it. Anyone who can
-// reach /login can ask for a link, so there are two guards:
+// reach /login can ask for a link, so there are three guards:
 //  1. sendMagicLink only sends to the owner (or to anyone while no owner exists).
 //     The response is the same either way, and so is its timing: once an owner
 //     exists the email goes out after the response (waitUntil), and both paths
@@ -45,8 +47,13 @@ type AuthEnvBindings = {
 //  2. databaseHooks.user.create refuses a second user. That covers a link issued
 //     before the owner existed, and any sign-up path added later. It's a check
 //     then an insert, not one atomic step: two links verified at the same instant
-//     on a fresh instance could both get through. That needs two valid links
-//     before anyone has signed in, so it isn't worth a schema-level rule.
+//     on a fresh instance could both create a user. So:
+//  3. databaseHooks.session.create gives a session only to the first user ever
+//     inserted (lowest rowid: D1 serialises writes, so insert order is
+//     well-defined). A user that lost that race never gets a session and is removed.
+// And until the owner has signed in, whoever reaches /setup first becomes the
+// owner. Setting the optional OWNER_EMAIL secret closes that: links, the first
+// account and sessions are then for that address only.
 // Before these, Lifeloom stayed single-user only because Resend's sandbox sender
 // can't email anyone but the Resend account itself; verifying a sending domain
 // would have opened sign-ups to anyone. Both checks run only on sign-in-link
@@ -57,16 +64,28 @@ async function ownerExists(db: Db): Promise<boolean> {
   return Boolean(await db.selectFrom('user').select('id').limit(1).executeTakeFirst())
 }
 
+/** The owner: the first user ever inserted. */
+async function ownerRow(db: Db): Promise<{ id: string; email: string } | undefined> {
+  return db.selectFrom('user').select(['id', 'email']).orderBy(sql`rowid`).limit(1).executeTakeFirst()
+}
+
+/** OWNER_EMAIL as Better Auth stores addresses (lowercased), or null when unset. */
+function configuredOwnerEmail(raw: string | undefined): string | null {
+  const v = raw?.trim().toLowerCase()
+  return v ? v : null
+}
+
 /**
  * Who a sign-in link may go to. One query whatever the answer, so a refused
  * address costs the same as the owner's. Matches the way Better Auth's verify
  * step looks the user up (input lowercased, exact match), so a link is only
  * sent when its verify step will find the account.
  */
-async function signInLinkAudience(db: Db, email: string): Promise<'first-account' | 'existing-account' | 'refused'> {
+async function signInLinkAudience(db: Db, email: string, ownerEmail: string | null): Promise<'first-account' | 'existing-account' | 'refused'> {
   const users = await db.selectFrom('user').select('email').execute()
-  if (users.length === 0) return 'first-account'
   const wanted = email.toLowerCase()
+  if (ownerEmail && wanted !== ownerEmail) return 'refused'
+  if (users.length === 0) return 'first-account'
   return users.some(u => u.email === wanted) ? 'existing-account' : 'refused'
 }
 
@@ -89,6 +108,7 @@ function buildAuth() {
   }
 
   const db = createDb(cfEnv.DB)
+  const ownerEmail = configuredOwnerEmail(cfEnv.OWNER_EMAIL)
 
   return betterAuth({
     secret: parsed.data.BETTER_AUTH_SECRET,
@@ -176,9 +196,34 @@ function buildAuth() {
     databaseHooks: {
       user: {
         create: {
-          before: async () => {
+          before: async (user) => {
+            if (ownerEmail && String(user.email ?? '').toLowerCase() !== ownerEmail) {
+              throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED', message: 'This Lifeloom instance is set up for another address.' })
+            }
             if (await ownerExists(db)) {
               throw new APIError('FORBIDDEN', { code: 'SIGNUP_CLOSED', message: 'This Lifeloom instance already has an owner.' })
+            }
+          },
+        },
+      },
+      // Single owner, guard 3. Runs when a session is created (sign-in), never on
+      // the per-request session check. Returning false makes the sign-in fail.
+      session: {
+        create: {
+          before: async (session) => {
+            const owner = await ownerRow(db)
+            if (owner && owner.id !== session.userId) {
+              // The loser of the first-run race. With no session it has never
+              // been able to write anything, so it's removed rather than left
+              // as a second account that can't sign in.
+              const signedInBefore = await db.selectFrom('session').select('id').where('user_id', '=', session.userId).limit(1).executeTakeFirst()
+              if (!signedInBefore) await db.deleteFrom('user').where('id', '=', session.userId).execute()
+              console.warn('[auth] refused a session: not the instance owner')
+              return false
+            }
+            if (!owner || (ownerEmail && owner.email.toLowerCase() !== ownerEmail)) {
+              console.warn('[auth] refused a session: not the instance owner')
+              return false
             }
           },
         },
@@ -188,7 +233,7 @@ function buildAuth() {
       magicLink({
         sendMagicLink: async ({ email, url }) => {
           // Single owner, guard 1: no link for anyone but the owner once one exists.
-          const audience = await signInLinkAudience(db, email)
+          const audience = await signInLinkAudience(db, email, ownerEmail)
           if (audience === 'refused') {
             console.log('[magic-link] not sent: this instance already has an owner, and that address is not it')
             return

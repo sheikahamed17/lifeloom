@@ -27,7 +27,15 @@ export async function GET(
   const r2 = (env as { RECEIPTS: R2Bucket }).RECEIPTS
   if (!r2) return NextResponse.json({ error: 'r2_not_configured' }, { status: 500 })
 
-  const obj = await r2.get(key)
+  // R2 keys are at most 1024 bytes; a longer one can't exist (R2 throws on it).
+  if (new TextEncoder().encode(key).length > 1024) return NextResponse.json({ error: 'not found' }, { status: 404 })
+  let obj: Awaited<ReturnType<R2Bucket['get']>>
+  try {
+    obj = await r2.get(key)
+  } catch (err) {
+    console.error('[receipt] R2 get failed', (err as Error)?.message)
+    return NextResponse.json({ error: 'storage_unavailable' }, { status: 502 })
+  }
   if (!obj) return NextResponse.json({ error: 'not found' }, { status: 404 })
 
   // R2's obj.body is a ReadableStream<Uint8Array> — a valid BodyInit at runtime; the cast is only to satisfy TS narrowing.
@@ -35,7 +43,8 @@ export async function GET(
     status: 200,
     headers: {
       'content-type': obj.httpMetadata?.contentType ?? 'application/octet-stream',
-      'cache-control': 'private, max-age=86400',
+      // no-store: a receipt must not outlive the session in the browser's caches.
+      'cache-control': 'private, no-store',
     },
   })
 }

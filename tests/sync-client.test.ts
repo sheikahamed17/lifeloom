@@ -114,6 +114,30 @@ describe('pushPullOnce', () => {
     fetchSpy.mockRestore()
   })
 
+  it('skips a pulled op it cannot apply, records it, and still moves the cursor', async () => {
+    // An HLC past year 275760 makes applyOp throw (Invalid time value). It used to
+    // abort the round before the cursor write, so every retry failed the same way.
+    const bad = {
+      id: 'op-bad', hlc: '9999999999999999-000000-evil', device_id: 'evil', user_id: 'u1',
+      entity_kind: 'widget' as const, entity_id: 'w-bad', op_type: 'create' as const, payload: { label: 'x' }, schema_version: 1,
+    }
+    const good = { ...bad, id: 'op-good', hlc: '0000000000999999-000000-server', entity_id: 'w-good', payload: { label: 'ok' } }
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      server_hlc: good.hlc, new_ops_from_server: [bad, good], applied_ack: [],
+    })))
+    await expect(pushPullOnce({ userId: 'u1' })).resolves.toEqual({ applied: 0, received: 1 })   // only the op that applied
+    expect((await db.widgets.get('w-good'))?.label).toBe('ok')
+    expect(await db.widgets.get('w-bad')).toBeUndefined()
+    expect((await db.sync_meta.get('last_synced_hlc'))?.value).toBe(good.hlc)
+    const skipped = JSON.parse((await db.sync_meta.get('skipped_ops'))!.value)
+    expect(skipped).toEqual([{ id: 'op-bad', reason: expect.stringMatching(/could not apply/), at: expect.any(String) }])
+    // Pulled again (it's inside the cursor's overlap): still one entry, and nothing counts as received,
+    // so background sync's catch-up loop ("until a round receives nothing") stops.
+    await expect(pushPullOnce({ userId: 'u1' })).resolves.toEqual({ applied: 0, received: 0 })
+    expect(JSON.parse((await db.sync_meta.get('skipped_ops'))!.value)).toHaveLength(1)
+    fetchSpy.mockRestore()
+  })
+
   it('sends a big backlog in batches of 50 within one call', async () => {
     for (let i = 0; i < 120; i++) {
       await applyLocalOp(await generateOp({ entity_kind: 'widget', entity_id: `w${i}`, op_type: 'create', payload: { label: 'x' }, user_id: 'u1' }))

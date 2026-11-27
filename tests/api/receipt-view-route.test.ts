@@ -60,7 +60,22 @@ describe('/api/receipt/[...key]', () => {
 
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('image/jpeg')
-    expect(res.headers.get('cache-control')).toContain('private')
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+  })
+
+  it('answers an over-long key with 404 without asking R2, and an R2 failure with a clean 502', async () => {
+    const long = await GET(new Request('http://x/api/receipt/user123/x'), {
+      params: Promise.resolve({ key: ['user123', 'a'.repeat(5000)] }),
+    } as never)
+    expect(long.status).toBe(404)
+    expect(fakeR2.get).not.toHaveBeenCalled()
+
+    fakeR2.get.mockRejectedValueOnce(new Error('R2 internal detail'))
+    const failed = await GET(new Request('http://x/api/receipt/user123/abc.jpg'), {
+      params: Promise.resolve({ key: ['user123', 'abc.jpg'] }),
+    } as never)
+    expect(failed.status).toBe(502)
+    expect(await failed.json()).toEqual({ error: 'storage_unavailable' })
   })
 
   it('joins multi-part keys with slash', async () => {

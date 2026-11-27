@@ -2,11 +2,16 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { ChevronRight } from 'lucide-react'
 import { PageShell } from '@/components/layout/page-shell'
 import { Button } from '@/components/ui/button'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { toast } from 'sonner'
 import { authClient } from '@/lib/auth-client'
+import { clearLocalData, unsyncedChangesBeforeSignOut } from '@/lib/sign-out'
 import { useDemo } from '@/hooks/use-demo'
 
 type NavItem = { href: string; title: string; description: string; hideInDemo?: boolean }
@@ -68,12 +73,44 @@ function NavRow({ href, title, description }: { href: string; title: string; des
 
 export default function SettingsPage() {
   const { demoMode } = useDemo()
-  const router = useRouter()
   const [email, setEmail] = useState<string | null>(null)
+  const [userId, setUserId] = useState<string | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
+  const [unsynced, setUnsynced] = useState<number | null>(null)
 
   useEffect(() => {
-    authClient.getSession().then(res => setEmail(res.data?.user?.email ?? null)).catch(() => setEmail(null))
+    authClient.getSession()
+      .then(res => { setEmail(res.data?.user?.email ?? null); setUserId(res.data?.user?.id ?? null) })
+      .catch(() => setEmail(null))
   }, [])
+
+  // Signing out also deletes this browser's copy of your data (src/lib/sign-out.ts).
+  async function finishSignOut() {
+    setUnsynced(null)
+    setSigningOut(true)
+    try {
+      const res = await authClient.signOut()
+      if (res?.error) throw new Error(res.error.message ?? 'sign-out failed')
+    } catch {
+      setSigningOut(false)
+      toast.error('Couldn’t reach the server to sign out. Check your connection and try again.')
+      return
+    }
+    await clearLocalData()
+    // A full load, so nothing from the session stays in memory.
+    window.location.replace('/login')
+  }
+
+  async function startSignOut() {
+    setSigningOut(true)
+    const pending = await unsyncedChangesBeforeSignOut(userId).catch(() => 0)
+    if (pending > 0) {
+      setSigningOut(false)
+      setUnsynced(pending)
+      return
+    }
+    await finishSignOut()
+  }
 
   return (
     <PageShell title="Settings">
@@ -92,8 +129,8 @@ export default function SettingsPage() {
               <span className="text-[13px] text-muted-foreground">Signed in as</span>
               <span className="break-all text-[15px] font-medium">{email ?? '…'}</span>
             </div>
-            <Button variant="outline" className="shrink-0" onClick={() => authClient.signOut().then(() => router.replace('/login'))}>
-              Sign out
+            <Button variant="outline" className="shrink-0" disabled={signingOut} onClick={startSignOut}>
+              {signingOut ? 'Signing out…' : 'Sign out'}
             </Button>
           </div>
         </SettingsGroup>
@@ -106,6 +143,23 @@ export default function SettingsPage() {
           description="Re-sync your history into the server tables if budgets or insights look stale. Safe to run any time."
         />
       </SettingsGroup>
+
+      <AlertDialog open={unsynced !== null} onOpenChange={open => { if (!open) setUnsynced(null) }}>
+        <AlertDialogContent className="gap-5 rounded-3xl p-6">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-[19px] font-bold tracking-[-0.02em]">
+              {unsynced === 1 ? '1 change hasn’t synced' : `${unsynced ?? 0} changes haven’t synced`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Signing out deletes your data from this browser, and changes that haven’t reached the server go with it. Connect to the internet and wait for sync to keep them.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="mx-0 mb-0 rounded-none border-0 bg-transparent p-0">
+            <AlertDialogCancel>Stay signed in</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={finishSignOut}>Sign out anyway</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
   )
 }

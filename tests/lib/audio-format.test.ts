@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pickAudioMime, filenameForMime } from '@/lib/audio-format'
+import { pickAudioMime, filenameForMime, sniffAudioType } from '@/lib/audio-format'
 
 describe('pickAudioMime', () => {
   it('prefers webm/opus when the browser supports it (desktop Chrome/Firefox)', () => {
@@ -36,5 +36,29 @@ describe('filenameForMime', () => {
     expect(filenameForMime('')).toBe('voice.webm')
     expect(filenameForMime(undefined)).toBe('voice.webm')
     expect(filenameForMime('application/octet-stream')).toBe('voice.webm')
+  })
+})
+
+describe('sniffAudioType', () => {
+  const b = (...x: number[]) => new Uint8Array(x)
+  const s = (str: string) => [...str].map(c => c.charCodeAt(0))
+  it('recognises the containers browsers record and Whisper accepts', () => {
+    expect(sniffAudioType(b(0x1a, 0x45, 0xdf, 0xa3))).toBe('webm')
+    expect(sniffAudioType(b(0, 0, 0, 0x20, ...s('ftypM4A ')))).toBe('mp4')
+    expect(sniffAudioType(b(0, 0, 0, 0x20, ...s('ftypisom')))).toBe('mp4')
+    expect(sniffAudioType(b(...s('OggS'), 0))).toBe('ogg')
+    expect(sniffAudioType(b(...s('RIFF'), 0, 0, 0, 0, ...s('WAVE')))).toBe('wav')
+    expect(sniffAudioType(b(...s('fLaC')))).toBe('flac')
+    expect(sniffAudioType(b(...s('ID3'), 4))).toBe('mp3')
+    expect(sniffAudioType(b(0xff, 0xfb, 0x90))).toBe('mp3')
+    expect(sniffAudioType(b(0xff, 0xf1, 0x50))).toBe('mp3')   // ADTS AAC
+  })
+  it('refuses images, text, a WebP RIFF and empty input', () => {
+    expect(sniffAudioType(b(0, 0, 0, 0x18, ...s('ftypheic')))).toBeNull()
+    expect(sniffAudioType(b(0, 0, 0, 0x18, ...s('ftypavif')))).toBeNull()
+    expect(sniffAudioType(b(0x89, 0x50, 0x4e, 0x47))).toBeNull()
+    expect(sniffAudioType(b(...s('RIFF'), 0, 0, 0, 0, ...s('WEBP')))).toBeNull()
+    expect(sniffAudioType(b(...s('<html>')))).toBeNull()
+    expect(sniffAudioType(b())).toBeNull()
   })
 })

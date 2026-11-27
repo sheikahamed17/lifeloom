@@ -21,7 +21,7 @@ describe('AI endpoints are rate limited per user', () => {
   it('/api/voice → 429', async () => {
     const { POST } = await import('@/app/api/voice/route')
     const fd = new FormData()
-    fd.append('audio', new Blob(['x'], { type: 'audio/webm' }), 'voice.webm')
+    fd.append('audio', new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])], { type: 'audio/webm' }), 'voice.webm')
     const res = await POST(new Request('http://x/api/voice', { method: 'POST', body: fd }))
     expect(res.status).toBe(429)
   })

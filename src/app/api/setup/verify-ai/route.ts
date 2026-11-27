@@ -18,8 +18,11 @@ export async function POST(req: Request) {
   // that, only the signed-in owner can make the server call Groq with its key.
   const session = await getSession(req)
   if (!session?.user) {
-    const owner = await createDb((env as { DB: D1Database }).DB).selectFrom('user').select('id').limit(1).executeTakeFirst().catch(() => null)
-    if (owner) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
+    // Fails closed: if the owner lookup errors, nobody unsigned gets through.
+    const owner = await createDb((env as { DB: D1Database }).DB).selectFrom('user').select('id').limit(1).executeTakeFirst()
+      .then(row => (row ? 'exists' : 'none'), () => 'unknown' as const)
+    if (owner === 'unknown') return NextResponse.json({ error: 'unavailable' }, { status: 503 })
+    if (owner === 'exists') return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
   const apiKey = (env as { GROQ_API_KEY?: string }).GROQ_API_KEY
   const result = await checkAi(apiKey ? () => makeGroqClient(apiKey).models.list() : null)

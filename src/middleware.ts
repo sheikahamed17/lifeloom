@@ -3,6 +3,7 @@ import { getCloudflareContext } from '@opennextjs/cloudflare'
 import type { D1Database } from '@cloudflare/workers-types'
 import { middlewareRedirect } from '@/lib/setup'
 import { isDemoMode } from '@/lib/demo'
+import { isCrossSiteWrite } from '@/lib/request-origin'
 
 // First-run gate: until an owner account exists in D1, force every route to the
 // /setup wizard so a new self-hoster's first action is creating their account.
@@ -12,6 +13,17 @@ let ownerExists = false
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
+
+  // A write to the app's API from another site or origin (src/lib/request-origin.ts).
+  if (isCrossSiteWrite({
+    method: req.method,
+    pathname,
+    host: req.headers.get('host'),
+    origin: req.headers.get('origin'),
+    secFetchSite: req.headers.get('sec-fetch-site'),
+  })) {
+    return NextResponse.json({ error: 'cross_site_request' }, { status: 403 })
+  }
 
   // Static assets (anything with a file extension: .js/.png/.svg/.webmanifest…)
   // never gate — the wizard needs its own assets while no user exists.

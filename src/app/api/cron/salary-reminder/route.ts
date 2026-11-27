@@ -4,6 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { createDb } from '@/lib/db'
 import { isAuthorizedCron } from '@/lib/cron-auth'
 import { sendPushToUser } from '@/lib/web-push'
+import { vapidEnv } from '@/lib/vapid-env'
 import { isSalaryReminderDay, buildSalaryReminder } from '@/lib/salary-reminder'
 
 export const dynamic = 'force-dynamic'
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
   let usersPushed = 0
   for (const userId of usersToPush) {
     try {
-      await sendPushToUser(db, { VAPID_PRIVATE_KEY: cfEnv.VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY: cfEnv.VAPID_PUBLIC_KEY }, userId)
+      await sendPushToUser(db, vapidEnv(cfEnv), userId)
       usersPushed++
     } catch (err) {
       console.error(`/api/cron/salary-reminder: sendPushToUser failed for ${userId}:`, err)

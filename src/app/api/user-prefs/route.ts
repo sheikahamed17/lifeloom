@@ -5,6 +5,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { getSession } from '@/lib/auth'
 import { createDb } from '@/lib/db'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
+import { isValidTimeZone } from '@/lib/iana-timezones'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +13,8 @@ const DEFAULTS = { primary_currency: 'INR', tz: 'Asia/Kolkata' } as const
 
 const PutSchema = z.object({
   primary_currency: z.enum(SUPPORTED_CURRENCIES),
-  tz: z.string().min(1).max(64),
+  // A zone the runtime doesn't know would break every date the crons compute for you.
+  tz: z.string().min(1).max(64).refine(isValidTimeZone, 'unknown time zone'),
   // string keys (a z.enum key would make the record exhaustive/require all currencies);
   // non-currency keys are filtered out server-side before persisting.
   fx_overrides: z.record(z.string(), z.number().positive().finite()).optional(),

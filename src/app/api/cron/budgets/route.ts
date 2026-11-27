@@ -4,6 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { createDb } from '@/lib/db'
 import { isAuthorizedCron } from '@/lib/cron-auth'
 import { sendPushToUser } from '@/lib/web-push'
+import { vapidEnv } from '@/lib/vapid-env'
 import { convertViaRates, parseFxOverrides } from '@/lib/fx'
 import { computeBudgetProgress, yearMonthInTz } from '@/lib/budget-exec'
 import { withYourShare } from '@/lib/shares'
@@ -36,62 +37,74 @@ export async function POST(req: Request) {
   const usersToPush = new Set<string>()
 
   for (const [userId, userBudgets] of byUser) {
-    const prefs = await db.selectFrom('user_prefs').where('user_id', '=', userId).selectAll().executeTakeFirst()
-    const primary = prefs?.primary_currency ?? 'INR'
-    const tz = prefs?.tz ?? 'Asia/Kolkata'
-    const fxOverrides = parseFxOverrides(prefs?.fx_overrides)
-    const monthKey = yearMonthInTz(now, tz)
+    // One user's bad data must not stop the alerts of everyone after them.
+    try {
+      const prefs = await db.selectFrom('user_prefs').where('user_id', '=', userId).selectAll().executeTakeFirst()
+      const primary = prefs?.primary_currency ?? 'INR'
+      const tz = prefs?.tz ?? 'Asia/Kolkata'
+      const fxOverrides = parseFxOverrides(prefs?.fx_overrides)
+      const monthKey = yearMonthInTz(now, tz)
 
-    const moneyRaw = await db.selectFrom('money_entries')
-      .where('user_id', '=', userId)
-      .where('direction', '=', 'out')
-      .where('deleted_at', 'is', null)
-      .selectAll()
-      .execute() as unknown as MoneyEntryRow[]
+      const moneyRaw = await db.selectFrom('money_entries')
+        .where('user_id', '=', userId)
+        .where('direction', '=', 'out')
+        .where('deleted_at', 'is', null)
+        .selectAll()
+        .execute() as unknown as MoneyEntryRow[]
 
-    // Budgets count your share of a shared entry, not what others owe you.
-    const shares = await db.selectFrom('expense_shares')
-      .where('user_id', '=', userId)
-      .where('deleted_at', 'is', null)
-      .selectAll()
-      .execute()
-    const money = withYourShare(moneyRaw, shares)
+      // Budgets count your share of a shared entry, not what others owe you.
+      const shares = await db.selectFrom('expense_shares')
+        .where('user_id', '=', userId)
+        .where('deleted_at', 'is', null)
+        .selectAll()
+        .execute()
+      const money = withYourShare(moneyRaw, shares)
 
-    const toPrimary = (e: MoneyEntryRow): number => {
-      if (e.currency === primary) return e.amount
-      const conv = convertViaRates(e.amount, e.currency, primary, e.occurred_at, fxRates, fxOverrides)
-      return conv ? conv.amount : e.amount
-    }
-
-    const progress = computeBudgetProgress(money, userBudgets as unknown as BudgetRow[], monthKey, tz, toPrimary)
-
-    const divisor = primary === 'JPY' ? 1 : 100
-    for (const p of progress) {
-      for (const threshold of THRESHOLDS) {
-        if (p.pct < threshold) continue
-        const notifId = `budget-${p.categoryId}-${monthKey}-${threshold}`
-        const exists = await db.selectFrom('push_notifications').where('id', '=', notifId).select('id').executeTakeFirst()
-        if (exists) continue
-        const cat = await db.selectFrom('categories').where('id', '=', p.categoryId).select('name').executeTakeFirst()
-        await db.insertInto('push_notifications').values({
-          id: notifId,
-          user_id: userId,
-          title: `Budget alert: ${cat?.name ?? 'category'} at ${p.pct}%`,
-          body: `${(p.spent / divisor).toFixed(0)} of ${(p.limit / divisor).toFixed(0)} this month`,
-          url: '/app?tab=money',
-          created_at: now,
-          read_at: null,
-        }).execute()
-        alertsCreated++
-        usersToPush.add(userId)
+      const toPrimary = (e: MoneyEntryRow): number => {
+        if (e.currency === primary) return e.amount
+        const conv = convertViaRates(e.amount, e.currency, primary, e.occurred_at, fxRates, fxOverrides)
+        return conv ? conv.amount : e.amount
       }
+
+      const progress = computeBudgetProgress(money, userBudgets as unknown as BudgetRow[], monthKey, tz, toPrimary)
+
+      const divisor = primary === 'JPY' ? 1 : 100
+      for (const p of progress) {
+        for (const threshold of THRESHOLDS) {
+          if (p.pct < threshold) continue
+          // The id carries the user: category ids are chosen by clients, so without
+          // it one account's alert could suppress another's. The old id (no user)
+          // is still checked, for this user only, so this month's alerts aren't repeated.
+          const notifId = `budget-${userId}-${p.categoryId}-${monthKey}-${threshold}`
+          const legacyId = `budget-${p.categoryId}-${monthKey}-${threshold}`
+          const exists = await db.selectFrom('push_notifications')
+            .where('user_id', '=', userId).where('id', 'in', [notifId, legacyId])
+            .select('id').executeTakeFirst()
+          if (exists) continue
+          // This user's category only: another account's name must never appear in an alert.
+          const cat = await db.selectFrom('categories').where('id', '=', p.categoryId).where('user_id', '=', userId).select('name').executeTakeFirst()
+          await db.insertInto('push_notifications').values({
+            id: notifId,
+            user_id: userId,
+            title: `Budget alert: ${cat?.name ?? 'category'} at ${p.pct}%`,
+            body: `${(p.spent / divisor).toFixed(0)} of ${(p.limit / divisor).toFixed(0)} this month`,
+            url: '/app?tab=money',
+            created_at: now,
+            read_at: null,
+          }).execute()
+          alertsCreated++
+          usersToPush.add(userId)
+        }
+      }
+    } catch (err) {
+      console.error(`/api/cron/budgets: skipped user ${userId}:`, (err as Error)?.message ?? err)
     }
   }
 
   let usersPushed = 0
   for (const userId of usersToPush) {
     try {
-      await sendPushToUser(db, { VAPID_PRIVATE_KEY: cfEnv.VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY: cfEnv.VAPID_PUBLIC_KEY }, userId)
+      await sendPushToUser(db, vapidEnv(cfEnv), userId)
       usersPushed++
     } catch (err) {
       console.error(`/api/cron/budgets: sendPushToUser failed for ${userId}:`, err)

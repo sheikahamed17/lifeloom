@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest'
 import { generateKeyPair, exportJWK, base64url } from 'jose'
-import { buildVapidAuthHeader, sendWakeUpPush, sendPushToUser } from '@/lib/web-push'
+import { buildVapidAuthHeader, sendWakeUpPush, sendPushToUser, vapidSubject, isAllowedPushEndpoint } from '@/lib/web-push'
 
 let TEST_ENV: { VAPID_PRIVATE_KEY: string; VAPID_PUBLIC_KEY: string }
 
@@ -79,7 +79,7 @@ describe('web-push', () => {
 
       // Verify RFC 8291 claims
       expect(decoded.aud).toBe('https://push.example.com') // audience is endpoint origin
-      expect(decoded.sub).toBe('mailto:sdsheikahamed@gmail.com')
+      expect(decoded.sub).toBe('mailto:lifeloom@localhost')   // no subject or instance URL configured in TEST_ENV
       expect(decoded.exp).toBeGreaterThan(Math.floor(Date.now() / 1000)) // expiration in future
       expect(decoded.exp).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 12 * 3600 + 10) // within 12h + 10s tolerance
     })
@@ -122,7 +122,7 @@ describe('web-push', () => {
 
     it('returns failed on network error', async () => {
       global.fetch = vi.fn().mockRejectedValueOnce(new Error('Network error'))
-      const result = await sendWakeUpPush({ endpoint: 'https://invalid' }, TEST_ENV)
+      const result = await sendWakeUpPush({ endpoint: 'https://invalid.push.example' }, TEST_ENV)
       expect(result).toBe('failed')
     })
   })
@@ -130,8 +130,8 @@ describe('web-push', () => {
   describe('sendPushToUser', () => {
     it('sends to all subscriptions and returns counts', async () => {
       const subs = [
-        { id: 'sub1', user_id: 'user1', endpoint: 'https://p1', p256dh: 'key1', auth: 'auth1', failed_count: 0, created_at: '2026-01-01T00:00:00Z' },
-        { id: 'sub2', user_id: 'user1', endpoint: 'https://p2', p256dh: 'key2', auth: 'auth2', failed_count: 0, created_at: '2026-01-01T00:00:00Z' },
+        { id: 'sub1', user_id: 'user1', endpoint: 'https://p1.push.example', p256dh: 'key1', auth: 'auth1', failed_count: 0, created_at: '2026-01-01T00:00:00Z' },
+        { id: 'sub2', user_id: 'user1', endpoint: 'https://p2.push.example', p256dh: 'key2', auth: 'auth2', failed_count: 0, created_at: '2026-01-01T00:00:00Z' },
       ]
 
       const updates: Array<{ id: string; failed_count: number }> = []
@@ -172,7 +172,7 @@ describe('web-push', () => {
 
     it('deletes subscriptions on gone response', async () => {
       const subs = [
-        { id: 'sub1', user_id: 'user1', endpoint: 'https://p1', p256dh: 'key1', auth: 'auth1', failed_count: 0, created_at: '2026-01-01T00:00:00Z' },
+        { id: 'sub1', user_id: 'user1', endpoint: 'https://p1.push.example', p256dh: 'key1', auth: 'auth1', failed_count: 0, created_at: '2026-01-01T00:00:00Z' },
       ]
 
       const deletes: string[] = []
@@ -211,7 +211,7 @@ describe('web-push', () => {
 
     it('deletes subscriptions after 5 consecutive failures', async () => {
       const subs = [
-        { id: 'sub1', user_id: 'user1', endpoint: 'https://p1', p256dh: 'key1', auth: 'auth1', failed_count: 4, created_at: '2026-01-01T00:00:00Z' },
+        { id: 'sub1', user_id: 'user1', endpoint: 'https://p1.push.example', p256dh: 'key1', auth: 'auth1', failed_count: 4, created_at: '2026-01-01T00:00:00Z' },
       ]
 
       const deletes: string[] = []
@@ -251,7 +251,7 @@ describe('web-push', () => {
 
     it('increments failed_count on intermediate failures', async () => {
       const subs = [
-        { id: 'sub1', user_id: 'user1', endpoint: 'https://p1', p256dh: 'key1', auth: 'auth1', failed_count: 2, created_at: '2026-01-01T00:00:00Z' },
+        { id: 'sub1', user_id: 'user1', endpoint: 'https://p1.push.example', p256dh: 'key1', auth: 'auth1', failed_count: 2, created_at: '2026-01-01T00:00:00Z' },
       ]
 
       const deletes: string[] = []
@@ -291,5 +291,35 @@ describe('web-push', () => {
       expect(updates[0].failed_count).toBe(3) // 2 + 1
       expect(deletes.length).toBe(0)
     })
+  })
+})
+
+describe('per-instance push subject', () => {
+  it('uses VAPID_SUBJECT, else the instance URL, and never a hard-coded address', () => {
+    expect(vapidSubject({ VAPID_SUBJECT: 'mailto:me@example.com' })).toBe('mailto:me@example.com')
+    expect(vapidSubject({ VAPID_SUBJECT: 'https://me.example', BETTER_AUTH_URL: 'https://x.workers.dev' })).toBe('https://me.example')
+    expect(vapidSubject({ VAPID_SUBJECT: 'not a uri', BETTER_AUTH_URL: 'https://x.workers.dev/app' })).toBe('https://x.workers.dev')
+    expect(vapidSubject({})).toBe('mailto:lifeloom@localhost')
+  })
+})
+
+describe('push endpoints the server may POST to', () => {
+  it('allows https push services', () => {
+    for (const e of ['https://fcm.googleapis.com/fcm/send/abc', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://web.push.apple.com/abc', 'https://wns2-par02p.notify.windows.com/w/?token=x']) {
+      expect(isAllowedPushEndpoint(e), e).toBe(true)
+    }
+  })
+
+  it('refuses http, other schemes, IP literals, local names and credentials', () => {
+    for (const e of ['http://127.0.0.1:8787/', 'http://169.254.169.254/latest/meta-data/', 'https://169.254.169.254/x', 'https://[::1]/x', 'file:///etc/passwd', 'javascript:alert(1)', 'https://localhost/x', 'https://printer.local/x', 'https://user:pw@push.example.com/x', 'https://intranet/x', 'not a url']) {
+      expect(isAllowedPushEndpoint(e), e).toBe(false)
+    }
+  })
+
+  it('never POSTs to a stored endpoint that is not allowed', async () => {
+    const fetchMock = vi.fn()
+    global.fetch = fetchMock
+    expect(await sendWakeUpPush({ endpoint: 'http://127.0.0.1:8787/internal-admin?x=1' }, TEST_ENV)).toBe('gone')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterNewOps, orderOpsAfter } from '@/lib/sync-server'
+import { filterNewOps, orderOpsAfter, isTooFarAhead, pullCeiling, nextCursor, cursorCap, MAX_CLOCK_AHEAD_MS, CURSOR_LAG_MS } from '@/lib/sync-server'
 import { compareHlc, parseHlc } from '@/lib/hlc'
 import type { Op } from '@/types/ops'
 
@@ -58,5 +58,39 @@ describe('hlc string order == compareHlc order (invariant)', () => {
         expect(hlcCmp).toBe(strCmp)
       }
     }
+  })
+})
+
+describe('the clock window', () => {
+  const now = 1_764_000_000_000   // Nov 2025
+  const at = (ms: number, dev = 'd') => `${String(ms).padStart(16, '0')}-000000-${dev}`
+
+  it('holds back an op more than a day ahead, and allows one just inside', () => {
+    expect(isTooFarAhead(at(now + MAX_CLOCK_AHEAD_MS + 1), now)).toBe(true)
+    expect(isTooFarAhead('9999999999999999-000000-evil', now)).toBe(true)
+    expect(isTooFarAhead(at(now + MAX_CLOCK_AHEAD_MS), now)).toBe(false)
+    expect(isTooFarAhead(at(now - 1000), now)).toBe(false)
+  })
+
+  it('the pull ceiling sorts above every allowed HLC and below every held-back one', () => {
+    const ceiling = pullCeiling(now)
+    expect(at(now + MAX_CLOCK_AHEAD_MS, 'zzzz') < ceiling).toBe(true)
+    expect(at(now + MAX_CLOCK_AHEAD_MS + 1) < ceiling).toBe(false)
+    expect('9999999999999999-000000-evil' < ceiling).toBe(false)
+  })
+
+  it('the cursor never passes the server clock less the lag', () => {
+    expect(nextCursor('9999999999999999-000000-evil', undefined, now)).toBe(cursorCap(now))
+    expect(nextCursor(at(now + 60_000), undefined, now)).toBe(cursorCap(now))
+    expect(cursorCap(now)).toBe(at(now - CURSOR_LAG_MS, 'server'))
+    expect(nextCursor(at(now - CURSOR_LAG_MS - 1), undefined, now)).toBe(at(now - CURSOR_LAG_MS - 1))
+    expect(nextCursor(undefined, at(5), now)).toBe(at(5))
+    expect(nextCursor(undefined, undefined, now)).toBe('0000000000000000-000000-server')
+  })
+
+  it('a device whose clock runs behind still reaches another device', () => {
+    // B pulls first; its cursor is capped, so C's later op stamped 1 minute in the past is still after it.
+    const bCursor = nextCursor(at(now), undefined, now)
+    expect(at(now + 1000 - 60_000, 'c') > bCursor).toBe(true)
   })
 })

@@ -94,6 +94,10 @@ async function consumeSSE(res: Response): Promise<Array<Record<string, unknown>>
   return events
 }
 
+// Real container headers: the route sniffs the first bytes and refuses anything else (415).
+const WEBM = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81])
+const MP4 = new Uint8Array([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20])   // ....ftypM4A_
+
 describe('/api/voice (SSE)', () => {
   function multipartReq(blob: Blob): Request {
     const fd = new FormData()
@@ -104,13 +108,25 @@ describe('/api/voice (SSE)', () => {
   it('forwards the uploaded filename to Whisper (iOS records mp4 — must not force .webm)', async () => {
     const { groqWhisper } = await import('@/lib/agents/whisper')
     const fd = new FormData()
-    fd.append('audio', new Blob(['x'], { type: 'audio/mp4' }), 'voice.mp4')
+    fd.append('audio', new Blob([MP4], { type: 'audio/mp4' }), 'voice.mp4')
     await consumeSSE(await POST(new Request('http://x/api/voice', { method: 'POST', body: fd })))
     expect(groqWhisper).toHaveBeenLastCalledWith(expect.objectContaining({ filename: 'voice.mp4' }))
   })
 
+  it('refuses non-audio and empty uploads with 415 before any Whisper call, whatever type they claim', async () => {
+    const { groqWhisper } = await import('@/lib/agents/whisper')
+    vi.mocked(groqWhisper).mockClear()
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+    const heic = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])
+    for (const blob of [new Blob(['<html>hi</html>'], { type: 'text/html' }), new Blob([png], { type: 'audio/webm' }), new Blob([heic], { type: 'audio/mp4' }), new Blob([], { type: 'audio/webm' })]) {
+      const res = await POST(multipartReq(blob))
+      expect(res.status).toBe(415)
+    }
+    expect(groqWhisper).not.toHaveBeenCalled()
+  })
+
   it('emits 4 events in order for a log_money utterance', async () => {
-    const res = await POST(multipartReq(new Blob(['fake'], { type: 'audio/webm' })))
+    const res = await POST(multipartReq(new Blob([WEBM], { type: 'audio/webm' })))
     expect(res.headers.get('content-type')).toMatch(/event-stream/)
     const events = await consumeSSE(res)
     expect(events.map(e => e.step)).toEqual(['transcribing', 'transcript', 'parsing', 'payload'])
@@ -129,7 +145,7 @@ describe('/api/voice (SSE)', () => {
       { id: 'cat-u1-food', name: 'Food', kind: 'spend', created_at: '2026-06-01T00:00:00.000Z' },
     ]
     try {
-      const events = await consumeSSE(await POST(multipartReq(new Blob(['fake']))))
+      const events = await consumeSSE(await POST(multipartReq(new Blob([WEBM]))))
       expect((events[3] as { payload: { category_id: string } }).payload.category_id).toBe('cat-u1-food')
       // …and the AI is offered each name once
       expect(parseMoneyEntry).toHaveBeenLastCalledWith(expect.objectContaining({ categories: [{ name: 'Food', kind: 'spend' }] }))
@@ -142,7 +158,7 @@ describe('/api/voice (SSE)', () => {
     const { routeIntent } = await import('@/lib/agents/router')
     ;(routeIntent as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ intent: 'log_task', confidence: 0.93 })
 
-    const res = await POST(multipartReq(new Blob(['fake'])))
+    const res = await POST(multipartReq(new Blob([WEBM])))
     const events = await consumeSSE(res)
     const payload = (events.find(e => e.step === 'payload') as { payload: { kind: string; title: string } }).payload
     expect(payload.kind).toBe('task')
@@ -152,7 +168,7 @@ describe('/api/voice (SSE)', () => {
   it('emits a query_money plan payload for a money question', async () => {
     const { routeIntent } = await import('@/lib/agents/router')
     ;(routeIntent as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ intent: 'query_money', confidence: 0.93 })
-    const res = await POST(multipartReq(new Blob(['x'], { type: 'audio/webm' })))
+    const res = await POST(multipartReq(new Blob([WEBM], { type: 'audio/webm' })))
     const events = await consumeSSE(res)
     expect(events.map(e => e.step)).toEqual(['transcribing', 'transcript', 'parsing', 'payload'])
     const payload = (events[3] as { payload: { kind: string; mode: string } }).payload
@@ -163,7 +179,7 @@ describe('/api/voice (SSE)', () => {
   it('emits a query_task plan payload for a task question', async () => {
     const { routeIntent } = await import('@/lib/agents/router')
     ;(routeIntent as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ intent: 'query_task', confidence: 0.9 })
-    const res = await POST(multipartReq(new Blob(['x'], { type: 'audio/webm' })))
+    const res = await POST(multipartReq(new Blob([WEBM], { type: 'audio/webm' })))
     const events = await consumeSSE(res)
     const payload = (events[3] as { payload: { kind: string; status: string } }).payload
     expect(payload.kind).toBe('query_task')
@@ -173,7 +189,7 @@ describe('/api/voice (SSE)', () => {
   it('emits a query_learning plan payload for a learning question', async () => {
     const { routeIntent } = await import('@/lib/agents/router')
     ;(routeIntent as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ intent: 'query_learning', confidence: 0.9 })
-    const res = await POST(multipartReq(new Blob(['x'], { type: 'audio/webm' })))
+    const res = await POST(multipartReq(new Blob([WEBM], { type: 'audio/webm' })))
     const events = await consumeSSE(res)
     const payload = (events[3] as { payload: { kind: string; search: string } }).payload
     expect(payload.kind).toBe('query_learning')
@@ -183,7 +199,7 @@ describe('/api/voice (SSE)', () => {
   it('emits a query_notes plan payload for a notes question', async () => {
     const { routeIntent } = await import('@/lib/agents/router')
     ;(routeIntent as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ intent: 'query_notes', confidence: 0.9 })
-    const res = await POST(multipartReq(new Blob(['x'], { type: 'audio/webm' })))
+    const res = await POST(multipartReq(new Blob([WEBM], { type: 'audio/webm' })))
     const events = await consumeSSE(res)
     const payload = (events[3] as { payload: { kind: string; search: string } }).payload
     expect(payload.kind).toBe('query_notes')
@@ -193,7 +209,7 @@ describe('/api/voice (SSE)', () => {
   it('returns 401 without session', async () => {
     const { getSession } = await import('@/lib/auth')
     ;(getSession as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null)
-    const res = await POST(multipartReq(new Blob(['fake'])))
+    const res = await POST(multipartReq(new Blob([WEBM])))
     expect(res.status).toBe(401)
   })
 
@@ -201,7 +217,7 @@ describe('/api/voice (SSE)', () => {
     const { groqWhisper } = await import('@/lib/agents/whisper')
     ;(groqWhisper as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('whisper boom'))
 
-    const res = await POST(multipartReq(new Blob(['fake'])))
+    const res = await POST(multipartReq(new Blob([WEBM])))
     const events = await consumeSSE(res)
     const errEvent = events.find(e => e.step === 'error') as { message: string } | undefined
     expect(errEvent).toBeDefined()
@@ -215,7 +231,7 @@ describe('/api/voice (SSE)', () => {
     const { parseMoneyEntry } = await import('@/lib/agents/money-agent')
 
     const fd = new FormData()
-    fd.append('audio', new Blob(['fake'], { type: 'audio/webm' }), 'voice.webm')
+    fd.append('audio', new Blob([WEBM], { type: 'audio/webm' }), 'voice.webm')
     const req = new Request('http://x/api/voice?mode=transcribe', { method: 'POST', body: fd })
 
     const res = await POST(req)
@@ -238,7 +254,7 @@ describe('/api/voice (SSE)', () => {
     ['full flow', '', ['transcribing', 'transcript', 'parsing', 'payload']],
   ])('%s: closes the stream once, so a client that starts reading late still gets every event', async (_mode, query, steps) => {
     const fd = new FormData()
-    fd.append('audio', new Blob(['fake'], { type: 'audio/webm' }), 'voice.webm')
+    fd.append('audio', new Blob([WEBM], { type: 'audio/webm' }), 'voice.webm')
     const res = await POST(new Request(`http://x/api/voice${query}`, { method: 'POST', body: fd }))
     await new Promise(r => setTimeout(r, 20))   // start() finishes with every event still queued
     const events = await consumeSSE(res)
@@ -251,7 +267,7 @@ describe('/api/voice (SSE)', () => {
     const { parseMoneyEntry } = await import('@/lib/agents/money-agent')
 
     const fd = new FormData()
-    fd.append('audio', new Blob(['fake'], { type: 'audio/webm' }), 'voice.webm')
+    fd.append('audio', new Blob([WEBM], { type: 'audio/webm' }), 'voice.webm')
     const req = new Request('http://x/api/voice', { method: 'POST', body: fd })
 
     const res = await POST(req)

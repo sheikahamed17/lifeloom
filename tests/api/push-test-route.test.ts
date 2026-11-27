@@ -86,7 +86,7 @@ describe('/api/push/test', () => {
     expect(insertedNotifs[0].title).toBe('Lifeloom test 🔔')
 
     expect(sendPushMock).toHaveBeenCalledTimes(1)
-    expect(sendPushMock).toHaveBeenCalledWith(fakeDb, { VAPID_PRIVATE_KEY: 'k', VAPID_PUBLIC_KEY: 'p' }, 'user1')
+    expect(sendPushMock).toHaveBeenCalledWith(fakeDb, expect.objectContaining({ VAPID_PRIVATE_KEY: 'k', VAPID_PUBLIC_KEY: 'p' }), 'user1')
   })
 
   it('reports ok:false when no subscription was successfully woken', async () => {

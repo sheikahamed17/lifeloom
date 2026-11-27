@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validateOpPayload, OP_PAYLOAD_MAX_BYTES } from '@/lib/op-validate'
+import { validateOpPayload, OP_PAYLOAD_MAX_BYTES, OP_PAYLOAD_MAX_DEPTH, MATCH_MERCHANTS_MAX_LENGTH } from '@/lib/op-validate'
 import type { Op } from '@/types/ops'
 
 const op = (entity_kind: Op['entity_kind'], payload: Record<string, unknown>, op_type: Op['op_type'] = 'create'): Op => ({
@@ -73,5 +73,31 @@ describe('validateOpPayload — other kinds', () => {
 
   it('kinds with no numeric rules pass (habit, journal, widget…)', () => {
     expect(validateOpPayload(op('habit', { name: 'Run', schedule: 'daily' }))).toBeNull()
+  })
+})
+
+describe('validateOpPayload — ops that used to break sync for every device', () => {
+  it('rejects every key that is bookkeeping of the row, on any kind and op type', () => {
+    for (const key of ['id', 'user_id', 'field_hlcs', 'created_at', 'updated_at', 'deleted_at', '__proto__', 'constructor']) {
+      const payload = JSON.parse(`{"body":"x",${JSON.stringify(key)}:null}`) as Record<string, unknown>
+      expect(validateOpPayload(op('note', payload, 'update')), key).toMatch(`${key} is set by the server`)
+      expect(validateOpPayload(op('widget', payload)), key).toMatch(/is set by the server/)
+    }
+    expect(validateOpPayload(op('note', { field_hlcs: 'x' }, 'delete'))).toMatch(/field_hlcs/)
+  })
+
+  it('rejects nesting deeper than the cap, without overflowing the stack', () => {
+    let deep: unknown = 'x'
+    for (let i = 0; i < 50_000; i++) deep = { a: deep }
+    expect(validateOpPayload(op('note', { body: 'x', extra: deep }))).toMatch(/nests deeper/)
+    let ok: unknown = 'x'
+    for (let i = 0; i < OP_PAYLOAD_MAX_DEPTH - 1; i++) ok = { a: ok }
+    expect(validateOpPayload(op('note', { body: 'x', extra: ok }))).toBeNull()
+    expect(validateOpPayload(op('note', { body: 'x', extra: { a: ok } }))).toMatch(/nests deeper/)
+  })
+
+  it('caps match_merchants at the client limit', () => {
+    expect(validateOpPayload(op('category', { match_merchants: 'x'.repeat(MATCH_MERCHANTS_MAX_LENGTH) }, 'update'))).toBeNull()
+    expect(validateOpPayload(op('category', { match_merchants: 'x'.repeat(MATCH_MERCHANTS_MAX_LENGTH + 1) }, 'update'))).toMatch(/match_merchants is longer/)
   })
 })

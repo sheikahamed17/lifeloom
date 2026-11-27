@@ -71,6 +71,9 @@ vi.mock('@/lib/materialize', () => ({ materializeRow: (...a: unknown[]) => mater
 const sendPushMock = vi.fn(async (..._a: unknown[]) => ({ sent: 1, pruned: 0 }))
 vi.mock('@/lib/web-push', () => ({ sendPushToUser: (...a: unknown[]) => sendPushMock(...a) }))
 
+const consumeRateLimitMock = vi.fn(async (..._a: unknown[]) => ({ allowed: true, retryAfter: null as number | null }))
+vi.mock('@/lib/rate-limit', async (orig) => ({ ...(await orig<typeof import('@/lib/rate-limit')>()), consumeRateLimit: (...a: unknown[]) => consumeRateLimitMock(...a) }))
+
 const { POST } = await import('@/app/api/ingest/sms/route')
 
 const U = 'user-1'
@@ -98,6 +101,7 @@ function storedPayload() {
 
 describe('POST /api/ingest/sms', () => {
   beforeEach(async () => {
+    consumeRateLimitMock.mockClear()
     opLog.length = 0
     pushRows.length = 0
     accountsRows.length = 0
@@ -362,5 +366,36 @@ describe('POST /api/ingest/sms', () => {
       expect((await res.json() as { added: boolean }).added).toBe(true)
       expect((JSON.parse(String(opLog[0].payload)) as { category_id: unknown }).category_id).toBeNull()
     })
+  })
+})
+
+describe('POST /api/ingest/sms — rate limit', () => {
+  beforeEach(async () => {
+    parseSmsMock.mockReset()
+    consumeRateLimitMock.mockClear()
+    currentFakeDb = makeFakeDb()
+    const { token, secret } = makeIngestToken(U)
+    goodToken = token
+    prefsRow = { user_id: U, primary_currency: 'INR', tz: 'Asia/Kolkata', sms_ingest_token_hash: await hashSecret(secret) }
+  })
+
+  it('counts per user, per minute and per day, after the token check', async () => {
+    parseSmsMock.mockResolvedValue({ kind: 'not_transaction' })
+    await POST(req(goodToken, 'Rs 100 debited'))
+    expect(consumeRateLimitMock.mock.calls.map(c => c[1])).toEqual([`ingest:minute:${U}`, `ingest:day:${U}`])
+    expect(consumeRateLimitMock.mock.calls[0][2]).toEqual({ window: 60, max: 30 })
+
+    consumeRateLimitMock.mockClear()
+    const bad = await POST(req('lp_bad.token', 'x'))
+    expect(bad.status).toBe(403)
+    expect(consumeRateLimitMock).not.toHaveBeenCalled()
+  })
+
+  it('answers 429 with Retry-After before any Groq call once the limit is used up', async () => {
+    consumeRateLimitMock.mockResolvedValueOnce({ allowed: false, retryAfter: 17 })
+    const res = await POST(req(goodToken, 'Rs 100 debited'))
+    expect(res.status).toBe(429)
+    expect(res.headers.get('retry-after')).toBe('17')
+    expect(parseSmsMock).not.toHaveBeenCalled()
   })
 })

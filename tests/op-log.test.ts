@@ -31,6 +31,31 @@ describe('applyOp — create', () => {
   })
 })
 
+describe('applyOp — reserved payload keys are never copied', () => {
+  const forged = { label: 'A', id: 'other', user_id: 'u2', field_hlcs: null, created_at: '1970-01-01T00:00:00.000Z', updated_at: 'x', deleted_at: '2026-01-01T00:00:00.000Z' }
+
+  it('a create keeps its own bookkeeping (field_hlcs: null used to throw)', () => {
+    const row = applyOp(undefined, mk('0000000000000001-000000-d1', 'create', forged))
+    expect(row).toMatchObject({ id: 'w1', user_id: 'u1', label: 'A', deleted_at: null, created_at: '1970-01-01T00:00:00.001Z' })
+    expect(Object.keys(row.field_hlcs)).toEqual(['label'])
+  })
+
+  it('an update can neither delete the row nor rewrite its history', () => {
+    const base = applyOp(undefined, mk('0000000000000001-000000-d1', 'create', { label: 'A' }))
+    const row = applyOp(base, mk('0000000000000002-000000-d1', 'update', forged))
+    expect(row.deleted_at).toBeNull()
+    expect(row.created_at).toBe(base.created_at)
+    expect(Object.keys(row.field_hlcs)).toEqual(['label'])
+  })
+
+  it('a __proto__ key does not change the row prototype', () => {
+    const payload = JSON.parse('{"label":"A","__proto__":{"polluted":true}}') as Record<string, unknown>
+    const row = applyOp(undefined, mk('0000000000000001-000000-d1', 'create', payload))
+    expect((row as Record<string, unknown>).polluted).toBeUndefined()
+    expect(Object.getPrototypeOf(row)).toBe(Object.prototype)
+  })
+})
+
 describe('applyOp — update with per-field LWW', () => {
   it('applies later-HLC update', () => {
     let row = applyOp(undefined, mk('0000000000000001-000000-d1', 'create', { label: 'A' }))

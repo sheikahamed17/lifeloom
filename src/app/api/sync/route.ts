@@ -4,10 +4,11 @@ import { getCloudflareContext } from '@opennextjs/cloudflare'
 import type { D1Database } from '@cloudflare/workers-types'
 import { getSession } from '@/lib/auth'
 import { createDb } from '@/lib/db'
-import { OpSchema, type Op } from '@/types/ops'
-import { filterNewOps, orderOpsAfter } from '@/lib/sync-server'
+import { OpSchema, HLC_PATTERN, type Op } from '@/types/ops'
+import { filterNewOps, orderOpsAfter, isTooFarAhead, pullCeiling, nextCursor } from '@/lib/sync-server'
 import { materializeRow } from '@/lib/materialize'
 import { validateOpPayload } from '@/lib/op-validate'
+import { isDemoMode } from '@/lib/demo'
 
 // Ops handled per request. A bigger backlog is processed in turns: only handled
 // ops are acknowledged, and the client re-sends the rest next time (it marks an
@@ -19,7 +20,7 @@ export const MAX_OPS_PER_SYNC = 50
 
 const RequestSchema = z.object({
   device_id: z.string().min(1),
-  last_synced_hlc: z.string().optional(),
+  last_synced_hlc: z.string().regex(HLC_PATTERN, 'invalid cursor').optional(),
   new_ops: z.array(OpSchema),
 })
 
@@ -35,12 +36,21 @@ export async function POST(req: Request) {
   }
   const userId = session.user.id
 
+  // The app always sends JSON; a form or text/plain body is not one of its requests.
+  if (!(req.headers.get('content-type') ?? '').toLowerCase().includes('application/json')) {
+    return NextResponse.json({ error: 'expected application/json' }, { status: 415 })
+  }
   const body = await req.json().catch(() => null)
   const parsed = RequestSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
   }
-  const { last_synced_hlc } = parsed.data
+  const nowMs = Date.now()
+  // A cursor ahead of the clock window came from before the window existed (see
+  // src/lib/sync-server.ts): ignore it, so that device pulls everything once.
+  const last_synced_hlc = parsed.data.last_synced_hlc && !isTooFarAhead(parsed.data.last_synced_hlc, nowMs)
+    ? parsed.data.last_synced_hlc
+    : undefined
 
   // Authorization: every op must claim this user
   for (const op of parsed.data.new_ops) {
@@ -49,11 +59,24 @@ export async function POST(req: Request) {
     }
   }
 
-  // This turn's share of the backlog; the rest stays pending on the client.
-  const batch = parsed.data.new_ops.slice(0, MAX_OPS_PER_SYNC)
+  // This turn's share of the backlog; the rest stays pending on the client. An
+  // op stamped more than a day ahead is held back: not stored and not
+  // acknowledged, so its device keeps it and re-sends it until the clock allows.
+  const deferred: string[] = []
+  const batch = parsed.data.new_ops.slice(0, MAX_OPS_PER_SYNC).filter(op => {
+    if (!isTooFarAhead(op.hlc, nowMs)) return true
+    deferred.push(op.id)
+    return false
+  })
+  if (deferred.length) console.warn('[sync] held back ops stamped more than a day ahead', deferred.length)
 
   try {
   const { env } = getCloudflareContext()
+  // The public demo shares one user among every visitor: anything one stored,
+  // all the others would pull (the same reason its ingest is off). Visitors'
+  // edits stay in their own browser; the ops are acknowledged so their device
+  // stops re-sending them, and the demo's seed still comes down.
+  const readOnly = isDemoMode(env as { DEMO_MODE?: string })
   const d1 = (env as { DB: D1Database }).DB
   const db = createDb(d1)
 
@@ -75,7 +98,7 @@ export async function POST(req: Request) {
   //    wedged (the backlog only grows). 90 leaves headroom under the limit.
   const DEDUP_CHUNK = 90
   const existingIncomingIds = new Set<string>()
-  const incomingIds = batch.map(o => o.id)
+  const incomingIds = readOnly ? [] : batch.map(o => o.id)
   for (let i = 0; i < incomingIds.length; i += DEDUP_CHUNK) {
     const batch = incomingIds.slice(i, i + DEDUP_CHUNK)
     const rows = await db.selectFrom('op_log')
@@ -90,7 +113,7 @@ export async function POST(req: Request) {
   // devices. It IS acknowledged, or the client would re-send it forever and sync
   // would wedge. Checked after dedup: echoes of ops already stored aren't re-judged.
   const rejected: Array<{ id: string; reason: string }> = []
-  const newOps = filterNewOps(batch, existingIncomingIds).filter(op => {
+  const newOps = readOnly ? [] : filterNewOps(batch, existingIncomingIds).filter(op => {
     const reason = validateOpPayload(op)
     if (!reason) return true
     rejected.push({ id: op.id, reason })
@@ -115,7 +138,8 @@ export async function POST(req: Request) {
   }
 
   // 3. Pull the delta the client is missing (bounded by delta; no cursor = one-time bootstrap).
-  let pull = db.selectFrom('op_log').where('user_id', '=', userId)
+  //    Never an op past the clock window, even one stored before it existed.
+  let pull = db.selectFrom('op_log').where('user_id', '=', userId).where('hlc', '<', pullCeiling(nowMs))
   if (last_synced_hlc) pull = pull.where('hlc', '>', last_synced_hlc)
   const deltaRows = await pull.orderBy('hlc', 'asc').selectAll().execute()
   const opsForClient = orderOpsAfter(deltaRows.map(rowToOp), last_synced_hlc)
@@ -123,15 +147,15 @@ export async function POST(req: Request) {
   // 4. Cursor = the newest op this response carries (deltaRows is HLC-ascending).
   //    A separate MAX query could see an op inserted after the pull above and move
   //    the cursor past it without it ever being sent. No delta: the cursor stays.
-  const serverHlc = deltaRows.length > 0
-    ? deltaRows[deltaRows.length - 1].hlc
-    : (last_synced_hlc ?? '0000000000000000-000000-server')
+  //    Either way it never passes the server's clock less a few minutes.
+  const serverHlc = nextCursor(deltaRows[deltaRows.length - 1]?.hlc, last_synced_hlc, nowMs)
 
   return NextResponse.json({
     server_hlc: serverHlc,
     new_ops_from_server: opsForClient,
     applied_ack: batch.map(o => o.id),
     rejected,
+    ...(deferred.length ? { deferred } : {}),
   })
   } catch (err) {
     // op_log is the source of truth and is written before this point per op; a

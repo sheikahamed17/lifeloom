@@ -9,6 +9,21 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+### Security
+Fixes from a security test of a local instance (27 Nov 2026). No migration.
+
+- **Sync can't be broken by one op any more.** The server refuses an op whose payload carries the row's own bookkeeping (`id`, `user_id`, `field_hlcs`, `created_at`, `updated_at`, `deleted_at`), nests more than 32 levels, or has an "always file" list over 1,000 characters; such keys are also never copied when an op is applied, so ones stored earlier are harmless. An op stamped more than a day ahead of the server's clock is held on its device until the clock allows, and the sync cursor never runs ahead of the server's clock (less 5 minutes). One op stamped in the future, or a device whose clock ran ahead, used to hide later changes from other devices. A device skips an op it can't apply, records it, and carries on syncing; before, one such op stopped sync on every device for good. A cursor that isn't a valid one now gets a 400, and `/api/sync` takes only JSON.
+- **The public demo is read-only for visitors.** Their edits stay in their own browser; before, anything one visitor synced reached every other visitor.
+- **Signing out deletes your data from the browser:** the local database, the app's storage keys and the service worker's caches. If changes haven't synced yet, you're asked first. The service worker no longer caches private API responses (receipts were kept for 30 days and served even after signing out); only exchange rates and your preferences are kept for offline use. Receipts are served with `no-store`.
+- **Email/SMS ingest is rate-limited** to 30 calls a minute and 500 a day per user, before any AI call. The forwarder retries on its next run, so nothing is lost.
+- **Budget alerts:** one account's category name can no longer appear in another's alert, nor can one account suppress another's alerts; an unknown time zone no longer stops the alerts for everyone. `PUT /api/user-prefs` refuses a time zone the runtime doesn't know.
+- **Single owner:** if two sign-in links are verified at the same instant on a fresh instance, only the first account gets a session (the other is removed). New optional `OWNER_EMAIL` secret: with it set, only that address can get a link or an account, even before you've signed in (see SELF-HOSTING.md).
+- **Voice uploads** must be audio (checked from the file's first bytes), or they get a 415 before any transcription call.
+- **Push:** subscriptions must be an https push-service URL (no http, IP addresses or local names), and the server never sends to a stored one that isn't. The push contact is now your own instance (new optional `VAPID_SUBJECT`, else your instance URL) instead of the maintainer's address.
+- **Writes from another site or origin** to the app's own API are refused (by `Sec-Fetch-Site`, else `Origin`).
+- **Errors:** "Rebuild server data" reports failed ops with a code, not the database's message; an over-long receipt key gets a 404 and a storage error a clean 502; the setup wizard's AI check fails closed if the database can't be read.
+- **The PIN lock** is described as what it is: it keeps the screen private but doesn't encrypt the data in the browser.
+
 ### Fixed
 - **Categories on a new device:** the one-time duplicate cleanup now merges only copies of a default category (two "Rent", say), with exactly its name and kind. It runs again on every new device, so it used to repeat merges you hadn't asked for: your own categories of the same name, and names that differ only in case or punctuation ("Eating out" and "Eating Out!"). Copies of a default you renamed are merged with each other, no longer into the renamed category, and a merged category keeps the copies' colour (and stays archived if they all were). No migration.
 

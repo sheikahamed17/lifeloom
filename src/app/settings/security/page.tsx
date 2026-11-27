@@ -134,6 +134,7 @@ export default function SecurityPage() {
       >
         <p className={cn(HELP, 'pt-3')}>
           {hasPin ? 'A PIN unlocks the app each time you open it.' : 'Set a PIN to lock the app each time you open it.'}
+          {' '}It keeps the screen private on this device; it doesn’t encrypt your data, so someone with the device and the browser’s tools can still read it. Signing out deletes your data from this browser.
         </p>
         <div className="grid gap-4 pt-4 lg:grid-cols-2">
           {hasPin && (

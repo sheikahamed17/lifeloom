@@ -11,6 +11,7 @@ import { groqWhisper } from '@/lib/agents/whisper'
 import { routeIntent } from '@/lib/agents/router'
 import { parseAssistantPlan } from '@/lib/agents/plan-agent'
 import { AI_RATE_RULES, consumeRateLimit } from '@/lib/rate-limit'
+import { sniffAudioType } from '@/lib/audio-format'
 
 // Far above a capture's few seconds of audio, well under Whisper's 25 MB limit.
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024
@@ -53,9 +54,12 @@ export async function POST(req: Request) {
   const audio = formData.get('audio')
   if (!(audio instanceof Blob)) return NextResponse.json({ error: 'audio blob missing' }, { status: 400 })
   if (audio.size > MAX_AUDIO_BYTES) return NextResponse.json({ error: 'audio too large' }, { status: 413 })
-  // Preserve the client's extension (voice.mp4 on iOS, voice.webm on desktop) so
-  // Whisper detects the container from the name; don't force everything to .webm.
-  const audioFilename = audio instanceof File && audio.name ? audio.name : 'voice.webm'
+  // Only audio goes on to Whisper (a paid call): the first bytes decide, not the declared type.
+  const container = sniffAudioType(new Uint8Array(await audio.slice(0, 12).arrayBuffer()))
+  if (!container) return NextResponse.json({ error: 'unsupported audio format' }, { status: 415 })
+  // Name the upload after its real container (voice.mp4 on iOS, voice.webm on
+  // desktop) so Whisper detects the format from the name.
+  const audioFilename = `voice.${container}`
 
   const { env } = getCloudflareContext()
   const apiKey = (env as { GROQ_API_KEY?: string }).GROQ_API_KEY

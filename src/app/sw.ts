@@ -1,6 +1,7 @@
 import { defaultCache } from '@serwist/next/worker'
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist'
-import { Serwist } from 'serwist'
+import { ExpirationPlugin, NetworkFirst, NetworkOnly, Serwist } from 'serwist'
+import { OFFLINE_API_CACHE, apiCachePolicy } from '../lib/sw-routes'
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -15,7 +16,23 @@ const serwist = new Serwist({
   skipWaiting: true,
   clientsClaim: true,
   navigationPreload: true,
-  runtimeCaching: defaultCache,
+  // The app's own API first (src/lib/sw-routes.ts says why): private responses
+  // never reach a cache, so they can't be read after signing out.
+  runtimeCaching: [
+    {
+      matcher: ({ url, sameOrigin }) => sameOrigin && apiCachePolicy(url.pathname) === 'offline-copy',
+      handler: new NetworkFirst({
+        cacheName: OFFLINE_API_CACHE,
+        networkTimeoutSeconds: 10,
+        plugins: [new ExpirationPlugin({ maxEntries: 16, maxAgeSeconds: 7 * 24 * 60 * 60 })],
+      }),
+    },
+    {
+      matcher: ({ url, sameOrigin }) => sameOrigin && apiCachePolicy(url.pathname) === 'network-only',
+      handler: new NetworkOnly(),
+    },
+    ...defaultCache,
+  ],
 })
 
 // Push event handler — fetch pending notifications and show them

@@ -1,4 +1,5 @@
 import type { Op } from '@/types/ops'
+import { RESERVED_PAYLOAD_KEYS } from '@/lib/op-log'
 
 /**
  * Server-side sanity checks for an op's payload before /api/sync stores it.
@@ -16,13 +17,22 @@ import type { Op } from '@/types/ops'
 // this only stops a payload that would bloat every device.
 export const OP_PAYLOAD_MAX_BYTES = 512 * 1024
 
+// No entity nests deeper than a list inside a field; 32 leaves room and stops a
+// payload nested thousands deep (it was stored and sent to every device).
+export const OP_PAYLOAD_MAX_DEPTH = 32
+
+// The client's own limit for "always file" merchants (src/lib/category-rules.ts
+// keeps 20 × 40 characters under it). The server parses this field during
+// ingest, so here, unlike other text, the length is checked.
+export const MATCH_MERCHANTS_MAX_LENGTH = 1000
+
 type Rule =
   | { type: 'int'; min?: number; nullable?: boolean }
   | { type: 'enum'; values: readonly string[]; nullable?: boolean }
   | { type: 'currency' }
   | { type: 'date'; nullable?: boolean }
   | { type: 'strings' }
-  | { type: 'text'; nullable?: boolean }
+  | { type: 'text'; nullable?: boolean; max?: number }
 
 const int = (min?: number, nullable = false): Rule => ({ type: 'int', min, nullable })
 const date = (nullable = false): Rule => ({ type: 'date', nullable })
@@ -49,7 +59,7 @@ const RULES: Partial<Record<Op['entity_kind'], Record<string, Rule>>> = {
   journal: { occurred_at: date() },
   insight: { starts_at: date(), ends_at: date() },
   // match_merchants is JSON text that ingest parses: a non-string would break the projection.
-  category: { sort_order: int(0), match_merchants: { type: 'text', nullable: true } },
+  category: { sort_order: int(0), match_merchants: { type: 'text', nullable: true, max: MATCH_MERCHANTS_MAX_LENGTH } },
   widget: { sort_order: int(0) },
 }
 
@@ -71,14 +81,34 @@ function check(field: string, value: unknown, rule: Rule): string | null {
     case 'strings':
       return Array.isArray(value) && value.length <= 50 && value.every(t => typeof t === 'string') ? null : `${field} must be a list of text`
     case 'text':
-      return typeof value === 'string' ? null : `${field} must be text`
+      if (typeof value !== 'string') return `${field} must be text`
+      return rule.max !== undefined && value.length > rule.max ? `${field} is longer than ${rule.max} characters` : null
   }
 }
 
-/** Why `op`'s payload can't be stored, or null when it's fine. Deletes carry no data and always pass. */
+/** True when `value` nests objects/arrays deeper than `max`. Iterative, so a hostile depth can't overflow the stack. */
+function nestsDeeperThan(value: unknown, max: number): boolean {
+  const stack: Array<[unknown, number]> = [[value, 1]]
+  while (stack.length) {
+    const [v, depth] = stack.pop()!
+    if (v === null || typeof v !== 'object') continue
+    if (depth > max) return true
+    for (const child of Object.values(v)) stack.push([child, depth + 1])
+  }
+  return false
+}
+
+/**
+ * Why `op`'s payload can't be stored, or null when it's fine. Every op is
+ * checked for depth, size and reserved keys; deletes carry no data, so the
+ * per-field rules skip them.
+ */
 export function validateOpPayload(op: Op): string | null {
-  if (op.op_type === 'delete') return null
+  if (nestsDeeperThan(op.payload, OP_PAYLOAD_MAX_DEPTH)) return `payload nests deeper than ${OP_PAYLOAD_MAX_DEPTH} levels`
   if (JSON.stringify(op.payload).length > OP_PAYLOAD_MAX_BYTES) return `payload too large (over ${OP_PAYLOAD_MAX_BYTES} bytes)`
+  const reserved = Object.keys(op.payload).find(k => RESERVED_PAYLOAD_KEYS.has(k))
+  if (reserved) return `${reserved} is set by the server and can't be in a payload`
+  if (op.op_type === 'delete') return null
   const rules = RULES[op.entity_kind]
   if (!rules) return null
   for (const [field, rule] of Object.entries(rules)) {

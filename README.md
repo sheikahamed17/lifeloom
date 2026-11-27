@@ -62,7 +62,7 @@ Most life-trackers make you fill in forms. Lifeloom flips it: you **say or type 
 - 💬 **Ask your data** — read-only natural-language questions across all four domains (*"total spend last week"*, *"what's overdue?"*), answered by voice or text — or kept going as a conversation with the AI assistant.
 - 💰 **Accounts & net worth** — balances across your accounts (assets and debts), a derived net-worth figure, and how it's moved over time.
 - 📴 **Local-first & offline** — every entry is written to on-device storage first, then synced. No spinner waiting on the network.
-- 🔐 **Passkey (Face ID) sign-in, owner only** — plus a local PIN lock and a durable session; magic-link fallback. Your instance has exactly one account (the one the setup wizard creates); nobody else can request a sign-in link or create a second user.
+- 🔐 **Passkey (Face ID) sign-in, owner only** — plus a local PIN lock and a durable session; magic-link fallback. Your instance has exactly one account (the one the setup wizard creates); nobody else can request a sign-in link or create a second user. The PIN keeps the screen private; it doesn't encrypt the data stored in the browser. Signing out deletes that data from the browser.
 - ↩️ **Every capture confirms, with Undo** — "Saved −₹120 · Dining" with one-tap Undo, and the new row flashes into view; anything the AI can't place stays in the field instead of vanishing.
 - 📈 **Weekly AI digests** — a browsable history of auto-generated summaries of your week.
 - 🏦 **Bank-transaction auto-import** — forward your bank's alert emails and they land as categorized entries on the right card or account, hands-free.

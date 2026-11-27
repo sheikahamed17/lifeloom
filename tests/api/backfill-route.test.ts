@@ -70,6 +70,16 @@ describe('POST /api/admin/backfill (chunked)', () => {
     expect(materialized).toEqual(['op-u1'])
   })
 
+  it('reports a failed op with a generic code, never the database message', async () => {
+    const { materializeRow } = await import('@/lib/materialize')
+    vi.mocked(materializeRow).mockRejectedValueOnce(new Error('D1_ERROR: NOT NULL constraint failed: money_entries.amount: SQLITE_CONSTRAINT'))
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const body = await (await POST(req({}))).json() as { errors: Array<{ op_id: string; error: string }> }
+    expect(body.errors).toEqual([{ op_id: 'a', entity_kind: 'money', error: 'materialize_failed' }])
+    expect(JSON.stringify(body)).not.toMatch(/SQLITE|money_entries/)
+    err.mockRestore()
+  })
+
   it('processes at most `limit` ops and reports next_after + not-done', async () => {
     const res = await POST(req({ limit: 2 }))
     const body = await res.json() as { processed: number; next_after: string; done: boolean }

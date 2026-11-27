@@ -60,6 +60,17 @@ describe('/api/push/subscribe', () => {
     expect(res.status).toBe(400)
   })
 
+  it('POST refuses endpoints the server must never POST to (http, file:, javascript:, IP literals)', async () => {
+    for (const endpoint of ['http://127.0.0.1:8787/', 'http://169.254.169.254/latest/meta-data/', 'file:///etc/passwd', 'javascript:alert(1)', 'https://10.0.0.1/x']) {
+      const res = await POST(new Request('http://x/api/push/subscribe', {
+        method: 'POST',
+        body: JSON.stringify({ endpoint, keys: { p256dh: 'abc', auth: 'def' } }),
+        headers: { 'content-type': 'application/json' },
+      }))
+      expect(res.status, endpoint).toBe(400)
+    }
+  })
+
   it('POST validates keys shape', async () => {
     const body = { endpoint: 'https://push.example.com', keys: { p256dh: 'abc' } } // missing auth
     const res = await POST(

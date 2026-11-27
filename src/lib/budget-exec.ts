@@ -8,11 +8,16 @@ export type BudgetProgress = {
   state: 'ok' | 'warn' | 'over'
 }
 
-/** "YYYY-MM" of an ISO instant as seen in the given IANA tz. */
+/** "YYYY-MM" of an ISO instant as seen in the given IANA tz (UTC if the zone is unknown). */
 export function yearMonthInTz(iso: string, tz: string): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz, year: 'numeric', month: '2-digit',
-  }).formatToParts(new Date(iso))
+  let fmt: Intl.DateTimeFormat
+  try {
+    fmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit' })
+  } catch {
+    // A zone stored before PUT /api/user-prefs validated it used to stop the budgets cron for everyone.
+    fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', year: 'numeric', month: '2-digit' })
+  }
+  const parts = fmt.formatToParts(new Date(iso))
   const y = parts.find(p => p.type === 'year')!.value
   const m = parts.find(p => p.type === 'month')!.value
   return `${y}-${m}`

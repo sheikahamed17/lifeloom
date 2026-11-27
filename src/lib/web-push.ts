@@ -1,10 +1,37 @@
 import { importJWK, SignJWT, type JWK } from 'jose'
 import type { Kysely } from 'kysely'
 import type { DB } from '@/lib/db'
+import type { VapidEnv } from '@/lib/vapid-env'
 
-export type VapidEnv = {
-  VAPID_PRIVATE_KEY?: string
-  VAPID_PUBLIC_KEY?: string
+export type { VapidEnv } from '@/lib/vapid-env'
+
+/**
+ * The VAPID `sub` claim: how a push service can reach whoever runs this
+ * instance. Each instance's own: VAPID_SUBJECT, else the instance URL. (It was
+ * the maintainer's personal address, sent by every self-hosted copy.)
+ */
+export function vapidSubject(env: VapidEnv): string {
+  const explicit = env.VAPID_SUBJECT?.trim()
+  if (explicit && /^(mailto:|https:\/\/)/.test(explicit)) return explicit
+  try {
+    if (env.BETTER_AUTH_URL) return new URL(env.BETTER_AUTH_URL).origin
+  } catch { /* not a URL: fall through */ }
+  return 'mailto:lifeloom@localhost'
+}
+
+/**
+ * Where the server may POST a push: an https URL on a public host name. The
+ * endpoint comes from the browser, so anything else (http, file:, an IP
+ * address, localhost) is refused at subscribe time and again before sending.
+ */
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+  let url: URL
+  try { url = new URL(endpoint) } catch { return false }
+  if (url.protocol !== 'https:' || url.username || url.password) return false
+  const host = url.hostname.toLowerCase()
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false
+  if (/^[\d.]+$/.test(host) || host.includes(':') || host.startsWith('[')) return false   // IPv4 / IPv6 literals
+  return host.includes('.')
 }
 
 /**
@@ -28,7 +55,7 @@ export async function buildVapidAuthHeader(endpoint: string, env: VapidEnv): Pro
     const exp = now + 12 * 3600 // 12-hour expiration
 
     const jwt = await new SignJWT({})
-      .setSubject('mailto:sdsheikahamed@gmail.com')
+      .setSubject(vapidSubject(env))
       .setAudience(url.origin)
       .setExpirationTime(exp)
       .setProtectedHeader({ alg: 'ES256' })
@@ -49,6 +76,8 @@ export async function sendWakeUpPush(
   sub: { endpoint: string },
   env: VapidEnv,
 ): Promise<'ok' | 'gone' | 'failed'> {
+  // Subscriptions stored before endpoints were checked: never POST to those.
+  if (!isAllowedPushEndpoint(sub.endpoint)) return 'gone'
   try {
     const header = await buildVapidAuthHeader(sub.endpoint, env)
 

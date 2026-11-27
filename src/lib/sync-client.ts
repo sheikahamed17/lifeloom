@@ -207,16 +207,19 @@ async function markSynced(opIds: string[]) {
 /**
  * Ops the server refused (values that can't be right). They stay on this device
  * only; keep the last 50 with their reasons so the gap is diagnosable instead of
- * silent (Settings › Data can surface `sync_meta.rejected_ops`).
+ * silent (Settings › Data can surface `sync_meta.rejected_ops`). Pulled ops this
+ * device couldn't apply go to `sync_meta.skipped_ops` the same way.
  */
-async function recordRejected(rejected: Array<{ id: string; reason: string }>) {
-  for (const r of rejected) console.warn('[sync] server refused op', r.id, r.reason)
+async function recordRejected(rejected: Array<{ id: string; reason: string }>, key: 'rejected_ops' | 'skipped_ops' = 'rejected_ops') {
+  for (const r of rejected) console.warn(key === 'rejected_ops' ? '[sync] server refused op' : '[sync] skipped an op that could not be applied', r.id, r.reason)
   await db.transaction('rw', db.sync_meta, async () => {
-    const existing = (await db.sync_meta.get('rejected_ops'))?.value
-    const list: Array<{ id: string; reason: string; at: string }> = existing ? JSON.parse(existing) : []
+    const existing = (await db.sync_meta.get(key))?.value
+    // A skipped op is pulled again while it's inside the cursor's overlap: keep one entry per op.
+    const list: Array<{ id: string; reason: string; at: string }> = (existing ? JSON.parse(existing) as Array<{ id: string; reason: string; at: string }> : [])
+      .filter(e => !rejected.some(r => r.id === e.id))
     const at = new Date().toISOString()
     for (const r of rejected) list.push({ ...r, at })
-    await db.sync_meta.put({ key: 'rejected_ops', value: JSON.stringify(list.slice(-50)) })
+    await db.sync_meta.put({ key, value: JSON.stringify(list.slice(-50)) })
   })
 }
 
@@ -273,10 +276,18 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
     rejected?: Array<{ id: string; reason: string }>
   }
 
-  // Apply server ops locally
+  // Apply server ops locally. One that can't be applied is skipped and recorded:
+  // throwing here would skip the cursor write below, so every retry would pull
+  // the same op and fail again, and this device would never sync again.
+  const skipped: Array<{ id: string; reason: string }> = []
   for (const op of body.new_ops_from_server) {
-    await applyLocalOp(op)
+    try {
+      await applyLocalOp(op)
+    } catch (err) {
+      skipped.push({ id: op.id, reason: `could not apply: ${(err as Error)?.message ?? String(err)}` })
+    }
   }
+  if (skipped.length) await recordRejected(skipped, 'skipped_ops')
 
   // Ops pulled from the server are already there: mark them synced so they are
   // never pushed back (that used to queue a whole bootstrap ahead of new edits).

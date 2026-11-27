@@ -4,6 +4,7 @@
 // fixture, not production code — `any` is the right escape valve here.
 import { describe, it, expect, vi } from 'vitest'
 import { applyOps } from '@/lib/op-log'
+import { getCloudflareContext } from '@opennextjs/cloudflare'
 import type { Op } from '@/types/ops'
 
 // Mock auth and Cloudflare context for integration tests
@@ -126,6 +127,7 @@ class MockQueryBuilder {
       filtered = filtered.filter(row => {
         if (op === '=') return row[col] === val
         if (op === '>') return String(row[col]) > String(val)
+        if (op === '<') return String(row[col]) < String(val)
         if (op === 'in') return (val as unknown[]).includes(row[col])
         return true
       })
@@ -999,6 +1001,85 @@ describe('/api/sync — incremental (bounded)', () => {
       const all = await callSync({ device_id: 'd3', new_ops: [] })
       expect(all.new_ops_from_server).toHaveLength(2)
       expect(pull.server_hlc).toBe('0000000000000002-000000-d1')
+    })
+  })
+})
+
+describe('/api/sync — ops that used to break sync for every device', () => {
+  const note = (userId: string, id: string, hlc: string, payload: Record<string, unknown> = { body: 'x', occurred_at: '2026-11-20T10:00:00.000Z', source: 'manual', tags: [] }) => ({
+    id, hlc, device_id: 'd1', user_id: userId, entity_kind: 'note', entity_id: id, op_type: 'create' as const, payload, schema_version: 1,
+  })
+  const at = (ms: number, dev = 'd1') => `${String(ms).padStart(16, '0')}-000000-${dev}`
+
+  it('holds back an op stamped more than a day ahead (not stored, not acknowledged), and the cursor never passes the clock', async () => {
+    await withTestUser(async ({ userId, callSync }) => {
+      const now = Date.now()
+      const res = await callSync({ device_id: 'd1', new_ops: [
+        note(userId, 'op-far', '9999999999999999-000000-evil'),
+        note(userId, 'op-2d', at(now + 2 * 86_400_000)),
+        note(userId, 'op-ok', at(now - 1000)),
+      ] })
+      expect(res.applied_ack).toEqual(['op-ok'])
+      expect(res.deferred).toEqual(['op-far', 'op-2d'])
+      expect(res.server_hlc < at(now)).toBe(true)
+      // A later honest op stamped before the previous one is still pulled.
+      await callSync({ device_id: 'd2', new_ops: [note(userId, 'op-late', at(now - 60_000, 'd2'))] })
+      const pull = await callSync({ device_id: 'd3', last_synced_hlc: res.server_hlc, new_ops: [] })
+      expect(pull.new_ops_from_server.map((o: { id: string }) => o.id)).toContain('op-late')
+    })
+  })
+
+  it('refuses reserved payload keys (acknowledged so the client stops re-sending)', async () => {
+    await withTestUser(async ({ userId, callSync }) => {
+      const res = await callSync({ device_id: 'd1', new_ops: [note(userId, 'op-bad', at(Date.now() - 1000), { body: 'x', field_hlcs: null })] })
+      expect(res.applied_ack).toEqual(['op-bad'])
+      expect(res.rejected).toEqual([{ id: 'op-bad', reason: expect.stringMatching(/field_hlcs/) }])
+      expect((await callSync({ device_id: 'd2', new_ops: [] })).new_ops_from_server).toEqual([])
+    })
+  })
+
+  it('never sends an op past the clock window, even one stored before the window existed', async () => {
+    await withTestUser(async ({ userId, callSync }) => {
+      mockDbInstance.op_log.push({ id: 'op-old-evil', user_id: userId, hlc: '9999999999999999-000000-evil', device_id: 'x', entity_kind: 'note', entity_id: 'n', op_type: 'create', payload: '{}', schema_version: 1 })
+      const pull = await callSync({ device_id: 'd2', new_ops: [] })
+      expect(pull.new_ops_from_server).toEqual([])
+    })
+  })
+
+  it('ignores a stored cursor from before the window (that device pulls everything once)', async () => {
+    await withTestUser(async ({ userId, callSync }) => {
+      await callSync({ device_id: 'd1', new_ops: [note(userId, 'op-1', at(Date.now() - 1000))] })
+      const pull = await callSync({ device_id: 'd2', last_synced_hlc: '9999999999999999-000000-evil', new_ops: [] })
+      expect(pull.new_ops_from_server.map((o: { id: string }) => o.id)).toEqual(['op-1'])
+    })
+  })
+
+  it('answers a cursor that is not an HLC with a 400, not a 500', async () => {
+    await withTestUser(async () => {
+      const { POST } = await import('../src/app/api/sync/route')
+      const res = await POST(new Request('http://localhost/api/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device_id: 'd', last_synced_hlc: 'garbage', new_ops: [] }) }))
+      expect(res.status).toBe(400)
+    })
+  })
+
+  it('refuses a body that is not JSON by type (a cross-site form or text/plain post)', async () => {
+    await withTestUser(async () => {
+      const { POST } = await import('../src/app/api/sync/route')
+      const res = await POST(new Request('http://localhost/api/sync', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ device_id: 'd', new_ops: [] }) }))
+      expect(res.status).toBe(415)
+    })
+  })
+
+  it('in the public demo, stores nothing a visitor sends but still serves the seed', async () => {
+    await withTestUser(async ({ userId, callSync }) => {
+      mockDbInstance.op_log.push({ id: 'op-seed', user_id: userId, hlc: at(Date.now() - 1000, 'seed'), device_id: 'seed', entity_kind: 'note', entity_id: 'n-seed', op_type: 'create', payload: '{"body":"seed"}', schema_version: 1 })
+      const demoEnv = { env: { DB: {}, DEMO_MODE: 'true' } }
+      vi.mocked(getCloudflareContext).mockReturnValueOnce(demoEnv as never).mockReturnValueOnce(demoEnv as never)
+      const res = await callSync({ device_id: 'd1', new_ops: [note(userId, 'op-phish', at(Date.now() - 500))] })
+      expect(res.applied_ack).toEqual(['op-phish'])
+      expect(res.new_ops_from_server.map((o: { id: string }) => o.id)).toEqual(['op-seed'])
+      const other = await callSync({ device_id: 'd2', new_ops: [] })
+      expect(other.new_ops_from_server.map((o: { id: string }) => o.id)).toEqual(['op-seed'])
     })
   })
 })

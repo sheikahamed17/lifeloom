@@ -11,8 +11,10 @@ import { serverHlcFor } from '@/lib/server-hlc'
 import { materializeRow } from '@/lib/materialize'
 import { ingestNotification } from '@/lib/ingest-notification'
 import { sendPushToUser } from '@/lib/web-push'
+import { vapidEnv } from '@/lib/vapid-env'
 import { matchAccountFromText, type MatchableAccount } from '@/lib/account-match'
 import { ruleCategory } from '@/lib/category-rules'
+import { INGEST_RATE_RULES, consumeRateLimit } from '@/lib/rate-limit'
 import type { Op } from '@/types/ops'
 
 export const dynamic = 'force-dynamic'
@@ -35,6 +37,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
   const userId = parsed.userId
+
+  // Before the body is read and before any Groq call: a leaked token can't
+  // spend the AI quota or flood entries.
+  for (const [name, rule] of Object.entries(INGEST_RATE_RULES)) {
+    const limit = await consumeRateLimit(db, `ingest:${name}:${userId}`, rule)
+    if (!limit.allowed) {
+      return NextResponse.json({ error: 'rate_limited', retry_after: limit.retryAfter }, { status: 429, headers: { 'retry-after': String(limit.retryAfter) } })
+    }
+  }
 
   let body: { text?: unknown; source?: unknown; dryRun?: unknown }
   try { body = await req.json() } catch { return NextResponse.json({ error: 'bad json' }, { status: 400 }) }
@@ -139,7 +150,7 @@ export async function POST(req: Request) {
       title: note.title, body: note.body, url: note.url,
       created_at: nowIso, read_at: null,
     }).onConflict(oc => oc.column('id').doNothing()).execute()
-    await sendPushToUser(db, { VAPID_PRIVATE_KEY: cfEnv.VAPID_PRIVATE_KEY, VAPID_PUBLIC_KEY: cfEnv.VAPID_PUBLIC_KEY }, userId)
+    await sendPushToUser(db, vapidEnv(cfEnv), userId)
   } catch (err) {
     console.error('sms-ingest push failed', err)
   }

@@ -50,7 +50,10 @@ export async function POST(req: Request) {
       await materializeRow(db, op, userId)
       byKind[op.entity_kind] = (byKind[op.entity_kind] ?? 0) + 1
     } catch (err) {
-      errors.push({ op_id: op.id, entity_kind: op.entity_kind, error: (err as Error).message })
+      // The database's own message stays in the logs (wrangler tail): it can
+      // carry table and column names that the response has no need to show.
+      console.error('[backfill] materialize failed', op.id, op.entity_kind, (err as Error)?.message)
+      errors.push({ op_id: op.id, entity_kind: op.entity_kind, error: 'materialize_failed' })
     }
   }
 

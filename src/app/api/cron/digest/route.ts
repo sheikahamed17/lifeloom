@@ -8,6 +8,7 @@ import { makeGroqClient } from '@/lib/agents/llm-client'
 import { generateInsight } from '@/lib/insight-generate'
 import { parseFxOverrides } from '@/lib/fx'
 import { sendPushToUser } from '@/lib/web-push'
+import { vapidEnv } from '@/lib/vapid-env'
 
 export const dynamic = 'force-dynamic'
 
@@ -71,7 +72,7 @@ export async function POST(req: Request) {
       id: notifId, user_id: user.id, title: 'Your week in review',
       body: (insight?.summary ?? '').slice(0, 80), url: '/app', created_at: now, read_at: null,
     }).onConflict(oc => oc.column('id').doNothing()).execute()
-    try { await sendPushToUser(db, cfEnv, user.id) } catch (err) { console.error(`digest cron: sendPushToUser failed for ${user.id}:`, err) }
+    try { await sendPushToUser(db, vapidEnv(cfEnv), user.id) } catch (err) { console.error(`digest cron: sendPushToUser failed for ${user.id}:`, err) }
     digestsCreated++
   }
 

@@ -4,6 +4,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { createDb } from '@/lib/db'
 import { isAuthorizedCron } from '@/lib/cron-auth'
 import { sendPushToUser } from '@/lib/web-push'
+import { vapidEnv } from '@/lib/vapid-env'
 import { formatLocalDateTime } from '@/lib/format'
 import { overdueNudge } from '@/lib/overdue-nudge'
 
@@ -106,10 +107,7 @@ export async function POST(req: Request) {
   let usersPushed = 0
   for (const userId of notifIds) {
     try {
-      await sendPushToUser(db, {
-        VAPID_PRIVATE_KEY: cfEnv.VAPID_PRIVATE_KEY,
-        VAPID_PUBLIC_KEY: cfEnv.VAPID_PUBLIC_KEY,
-      }, userId)
+      await sendPushToUser(db, vapidEnv(cfEnv), userId)
       usersPushed++
     } catch (err) {
       console.error(`/api/cron/due-tasks: sendPushToUser failed for user ${userId}:`, err)

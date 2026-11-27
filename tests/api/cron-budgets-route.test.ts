@@ -33,8 +33,9 @@ function makeFakeDb() {
         const list = rowsFor(table).filter(r => wheres.every(([k, op, v]) =>
           op === 'is' && v === null ? r[k] == null : op === '=' ? r[k] === v : true))
         if (table === 'push_notifications') {
-          const id = wheres.find(([k]) => k === 'id')?.[2]
-          return state.notifs.find(n => n.id === id) ?? null
+          const [, op, id] = wheres.find(([k]) => k === 'id') ?? []
+          const uid = wheres.find(([k]) => k === 'user_id')?.[2]
+          return state.notifs.find(n => (op === 'in' ? (id as unknown[]).includes(n.id) : n.id === id) && (uid === undefined || n.user_id === uid)) ?? null
         }
         return list[0] ?? null
       },
@@ -61,7 +62,7 @@ describe('/api/cron/budgets', () => {
       money: [{ id: 'm1', user_id: 'u1', category_id: 'cat-1', amount: 100000, currency: 'INR', direction: 'out', occurred_at: new Date().toISOString(), deleted_at: null }],
       prefs: [{ user_id: 'u1', primary_currency: 'INR', tz: 'Asia/Kolkata' }],
       notifs: [],
-      categories: [{ id: 'cat-1', name: 'Food' }],
+      categories: [{ id: 'cat-1', user_id: 'u1', name: 'Food' }],
     }
     fakeDb = makeFakeDb()
   })
@@ -112,7 +113,48 @@ describe('/api/cron/budgets', () => {
     const monthKey = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit',
     }).format(new Date()).replace(/(\d{4})-(\d{2})/, '$1-$2')
-    const notif100 = state.notifs.find(n => n.id === `budget-cat-1-${monthKey}-100`)
+    const notif100 = state.notifs.find(n => n.id === `budget-u1-cat-1-${monthKey}-100`)
     expect(notif100?.body).toBe('500000 of 500000 this month')
+  })
+
+  it('another account can neither see your category name nor suppress your alerts', async () => {
+    // u2 budgets u1's category id (ids are chosen by clients) and spends on it.
+    state.budgets.push({ id: 'cat-1', user_id: 'u2', category_id: 'cat-1', amount: 1000, currency: 'INR', deleted_at: null })
+    state.money.push({ id: 'm2', user_id: 'u2', category_id: 'cat-1', amount: 10000, currency: 'INR', direction: 'out', occurred_at: new Date().toISOString(), deleted_at: null })
+    state.prefs.push({ user_id: 'u2', primary_currency: 'INR', tz: 'Asia/Kolkata' })
+    const body = await (await POST(req())).json() as { alerts_created: number }
+    expect(body.alerts_created).toBe(4)   // both users get both thresholds
+    const u2 = inserted.filter(n => n.user_id === 'u2')
+    expect(u2).toHaveLength(2)
+    for (const n of u2) expect(String(n.title)).not.toContain('Food')
+    expect(inserted.filter(n => n.user_id === 'u1').map(n => n.title)).toEqual(['Budget alert: Food at 100%', 'Budget alert: Food at 100%'])
+  })
+
+  it('does not repeat an alert already sent this month under the old id', async () => {
+    const monthKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(new Date())
+    state.notifs.push({ id: `budget-cat-1-${monthKey}-80`, user_id: 'u1' }, { id: `budget-cat-1-${monthKey}-100`, user_id: 'u1' })
+    expect(((await (await POST(req())).json()) as { alerts_created: number }).alerts_created).toBe(0)
+  })
+
+  it('a stored time zone the runtime does not know falls back to UTC, and one user failing does not stop the others', async () => {
+    state.prefs = [{ user_id: 'u1', primary_currency: 'INR', tz: 'Not/AZone' }]
+    expect(((await (await POST(req())).json()) as { alerts_created: number }).alerts_created).toBe(2)
+
+    inserted.length = 0
+    state.notifs = []
+    state.budgets.unshift({ id: 'b-bad', user_id: 'u0', category_id: 'c0', amount: 1, currency: 'INR', deleted_at: null })
+    const orig = fakeDb.selectFrom
+    fakeDb.selectFrom = (t: string) => {
+      const c = orig(t)
+      if (t !== 'money_entries') return c
+      const where = c.where
+      c.where = (col: string, op: string, val: unknown) => { if (col === 'user_id' && val === 'u0') throw new Error('D1 hiccup'); return where(col, op, val) }
+      return c
+    }
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await POST(req())
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { alerts_created: number }).alerts_created).toBe(2)
+    err.mockRestore()
   })
 })

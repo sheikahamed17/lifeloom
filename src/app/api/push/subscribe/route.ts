@@ -5,11 +5,13 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { getSession } from '@/lib/auth'
 import { createDb } from '@/lib/db'
 import { isDemoMode } from '@/lib/demo'
+import { isAllowedPushEndpoint } from '@/lib/web-push'
 
 export const dynamic = 'force-dynamic'
 
 const SubscriptionSchema = z.object({
-  endpoint: z.string().url(),
+  // The server POSTs to this URL, so only https on a public host (src/lib/web-push.ts).
+  endpoint: z.string().url().refine(isAllowedPushEndpoint, 'endpoint must be an https push service URL'),
   keys: z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),

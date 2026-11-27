@@ -12,6 +12,21 @@ function hlcToIso(hlc: string): string {
   return new Date(parsed.physicalMs).toISOString()
 }
 
+/**
+ * Payload keys that are the row's own bookkeeping, never data: applyOp skips
+ * them, and /api/sync refuses an op that carries one (src/lib/op-validate.ts).
+ * Copying them used to let one op forge a row's history (`created_at`), delete it
+ * (`deleted_at`), or break it for every device (`field_hlcs: null` threw on
+ * apply, and sync stopped there for good). The prototype keys guard the row object.
+ */
+export const RESERVED_PAYLOAD_KEYS: ReadonlySet<string> = new Set([
+  'id', 'user_id', 'field_hlcs', 'created_at', 'updated_at', 'deleted_at',
+  '__proto__', 'constructor', 'prototype',
+])
+
+const dataEntries = (payload: Record<string, unknown>) =>
+  Object.entries(payload).filter(([k]) => !RESERVED_PAYLOAD_KEYS.has(k))
+
 export function applyOp(existing: EntityRow | undefined, op: Op): EntityRow {
   const now = hlcToIso(op.hlc)
 
@@ -28,7 +43,7 @@ export function applyOp(existing: EntityRow | undefined, op: Op): EntityRow {
       created_at: now,
       updated_at: now,
     }
-    for (const [k, v] of Object.entries(op.payload)) {
+    for (const [k, v] of dataEntries(op.payload)) {
       row[k] = v
       row.field_hlcs[k] = op.hlc
     }
@@ -69,7 +84,7 @@ function applyUpdate(existing: EntityRow, op: Op, now: string): EntityRow {
   const next: EntityRow = { ...existing, field_hlcs: { ...existing.field_hlcs } }
   let mutated = false
 
-  for (const [k, v] of Object.entries(op.payload)) {
+  for (const [k, v] of dataEntries(op.payload)) {
     if (isLater(op.hlc, existing.field_hlcs[k])) {
       next[k] = v
       next.field_hlcs[k] = op.hlc

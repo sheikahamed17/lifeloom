@@ -47,3 +47,13 @@ export const AI_RATE_RULES = {
   insights: { window: 60 * 60, max: 10 },
   receipt: { window: 60, max: 10 },
 } satisfies Record<string, RateRule>
+
+/**
+ * Per-user limits for email/SMS ingest (each call is a Groq parse, and anyone
+ * holding the token can call it). The forwarder sends at most 25 threads a run
+ * and retries anything that isn't a 2xx on its next run, so a 429 loses nothing.
+ */
+export const INGEST_RATE_RULES = {
+  minute: { window: 60, max: 30 },
+  day: { window: 24 * 60 * 60, max: 500 },
+} satisfies Record<string, RateRule>

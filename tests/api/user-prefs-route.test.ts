@@ -141,6 +141,16 @@ describe('/api/user-prefs', () => {
       expect(res.status).toBe(400)
     })
 
+    it('rejects a time zone the runtime does not know, and accepts one outside the picker list', async () => {
+      const put = (tz: string) => PUT(new Request('http://x/api/user-prefs', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ primary_currency: 'INR', tz }),
+      }))
+      expect((await put('Not/AZone')).status).toBe(400)
+      expect((await put('America/Argentina/Ushuaia')).status).toBe(200)
+    })
+
     it('returns 401 without a session', async () => {
       const { getSession } = await import('@/lib/auth')
       ;(getSession as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null)

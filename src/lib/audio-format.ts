@@ -47,3 +47,26 @@ export function filenameForMime(mime: string | undefined | null): string {
     default: return 'voice.webm'
   }
 }
+
+/** A container Whisper accepts, read from the upload's first bytes. */
+export type SniffedAudio = 'webm' | 'mp4' | 'ogg' | 'wav' | 'flac' | 'mp3'
+
+// ISO-BMFF brands that are still images, not audio (HEIC/AVIF photos share the "ftyp" box).
+const IMAGE_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1', 'avif', 'avis'])
+const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to))
+
+/**
+ * The real container of a voice upload, or null when it isn't audio Whisper
+ * can take. Like receipts (src/lib/image-sniff.ts), the declared type is only a
+ * claim; without this, any file went on to a paid Whisper call. 12 bytes suffice.
+ */
+export function sniffAudioType(b: Uint8Array): SniffedAudio | null {
+  if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'webm'   // EBML (WebM/Matroska)
+  if (b.length >= 12 && ascii(b, 4, 8) === 'ftyp') return IMAGE_BRANDS.has(ascii(b, 8, 12).trim().toLowerCase()) ? null : 'mp4'
+  if (b.length >= 4 && ascii(b, 0, 4) === 'OggS') return 'ogg'
+  if (b.length >= 12 && ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 12) === 'WAVE') return 'wav'
+  if (b.length >= 4 && ascii(b, 0, 4) === 'fLaC') return 'flac'
+  if (b.length >= 3 && ascii(b, 0, 3) === 'ID3') return 'mp3'
+  if (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return 'mp3'   // MPEG / ADTS frame sync
+  return null
+}

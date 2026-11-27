@@ -58,9 +58,11 @@ export async function generateOp(input: {
   }
 }
 
-export async function applyLocalOp(op: Op): Promise<void> {
-  if (await db.op_log.get(op.id)) return   // fast path: already applied
+/** Apply `op` to the local store. True when it was new here; false when this device already had it. */
+export async function applyLocalOp(op: Op): Promise<boolean> {
+  if (await db.op_log.get(op.id)) return false   // fast path: already applied
 
+  let added = false
   await db.transaction(
     'rw',
     [db.op_log, db.widgets, db.money_entries, db.recurring_rules, db.categories, db.tasks, db.insights, db.learning_entries, db.note_entries, db.budgets, db.accounts, db.goals, db.transfers, db.habits, db.habit_logs, db.journal_entries, db.projects, db.people, db.expense_shares],
@@ -70,6 +72,7 @@ export async function applyLocalOp(op: Op): Promise<void> {
       // first applies it (the check above alone raced into a ConstraintError).
       if (await db.op_log.get(op.id)) return
       await db.op_log.add(op)
+      added = true
 
       switch (op.entity_kind) {
         case 'widget': {
@@ -183,6 +186,7 @@ export async function applyLocalOp(op: Op): Promise<void> {
       }
     },
   )
+  return added
 }
 
 export async function getPendingOps(): Promise<Op[]> {
@@ -279,10 +283,14 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
   // Apply server ops locally. One that can't be applied is skipped and recorded:
   // throwing here would skip the cursor write below, so every retry would pull
   // the same op and fail again, and this device would never sync again.
+  // `received` counts only ops new to this device: the server re-sends the last
+  // few minutes every time (src/lib/sync-server.ts), and background sync keeps
+  // pulling until a round receives nothing.
   const skipped: Array<{ id: string; reason: string }> = []
+  let received = 0
   for (const op of body.new_ops_from_server) {
     try {
-      await applyLocalOp(op)
+      if (await applyLocalOp(op)) received++
     } catch (err) {
       skipped.push({ id: op.id, reason: `could not apply: ${(err as Error)?.message ?? String(err)}` })
     }
@@ -297,5 +305,5 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
 
   // Another round only if this one made progress and more is waiting.
   const more = allPending.length > pending.length && body.applied_ack.length > 0
-  return { applied: body.applied_ack.length, received: body.new_ops_from_server.length, more }
+  return { applied: body.applied_ack.length, received, more }
 }

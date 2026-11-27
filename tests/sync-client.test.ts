@@ -125,14 +125,15 @@ describe('pushPullOnce', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
       server_hlc: good.hlc, new_ops_from_server: [bad, good], applied_ack: [],
     })))
-    await expect(pushPullOnce({ userId: 'u1' })).resolves.toEqual({ applied: 0, received: 2 })
+    await expect(pushPullOnce({ userId: 'u1' })).resolves.toEqual({ applied: 0, received: 1 })   // only the op that applied
     expect((await db.widgets.get('w-good'))?.label).toBe('ok')
     expect(await db.widgets.get('w-bad')).toBeUndefined()
     expect((await db.sync_meta.get('last_synced_hlc'))?.value).toBe(good.hlc)
     const skipped = JSON.parse((await db.sync_meta.get('skipped_ops'))!.value)
     expect(skipped).toEqual([{ id: 'op-bad', reason: expect.stringMatching(/could not apply/), at: expect.any(String) }])
-    // Pulled again (it's inside the cursor's overlap): still one entry.
-    await pushPullOnce({ userId: 'u1' })
+    // Pulled again (it's inside the cursor's overlap): still one entry, and nothing counts as received,
+    // so background sync's catch-up loop ("until a round receives nothing") stops.
+    await expect(pushPullOnce({ userId: 'u1' })).resolves.toEqual({ applied: 0, received: 0 })
     expect(JSON.parse((await db.sync_meta.get('skipped_ops'))!.value)).toHaveLength(1)
     fetchSpy.mockRestore()
   })

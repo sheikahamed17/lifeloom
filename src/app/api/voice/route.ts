@@ -57,9 +57,9 @@ export async function POST(req: Request) {
   // Only audio goes on to Whisper (a paid call): the first bytes decide, not the declared type.
   const container = sniffAudioType(new Uint8Array(await audio.slice(0, 12).arrayBuffer()))
   if (!container) return NextResponse.json({ error: 'unsupported audio format' }, { status: 415 })
-  // Name the upload after its real container (voice.mp4 on iOS, voice.webm on
-  // desktop) so Whisper detects the format from the name.
-  const audioFilename = `voice.${container}`
+  // Preserve the client's extension (voice.mp4 on iOS, voice.webm on desktop) so
+  // Whisper detects the container from the name; without a name, use the sniffed one.
+  const audioFilename = audio instanceof File && audio.name ? audio.name : `voice.${container}`
 
   const { env } = getCloudflareContext()
   const apiKey = (env as { GROQ_API_KEY?: string }).GROQ_API_KEY

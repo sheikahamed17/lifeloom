@@ -53,8 +53,14 @@
       "VAPID_PRIVATE_KEY": {
         "description": "Optional (web push). The private key printed alongside VAPID_PUBLIC_KEY by the same command."
       },
+      "VAPID_SUBJECT": {
+        "description": "Optional (web push). The contact push services see: mailto:you@example.com or an https:// URL. Leave empty to use your instance URL."
+      },
       "CRON_SECRET": {
         "description": "Any long random string that guards the scheduled endpoints. Generate one with: openssl rand -hex 32"
+      },
+      "OWNER_EMAIL": {
+        "description": "Optional, recommended. Your own email, the one you sign in with: only it can ever get a sign-in link or an account. Leave empty and the first address to sign in becomes the owner."
       }
     }
   },

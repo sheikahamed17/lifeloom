@@ -17,11 +17,13 @@ Only the latest release on `main` is supported. Self-hosted copies get fixes by 
 
 ## In scope
 
-- Authentication and the single-owner lock (magic link, passkeys, sessions, the `/setup` wizard)
+- Authentication and the single-owner lock (magic link, passkeys, sessions, the `/setup` wizard, `OWNER_EMAIL`)
 - The sync API and op-log (one user reading or writing another's data, or bypassing per-field last-writer-wins)
 - Ingest endpoints (email and SMS import tokens), cron endpoints (`CRON_SECRET`) and receipt storage (R2)
 - Anything that sends a user's entries to the AI model when it shouldn't (query agents must return a plan, not read your data)
-- The demo instance's isolation from production (`DEMO_MODE` guards on destructive paths)
+- The demo instance's isolation from production (`DEMO_MODE` guards on destructive paths), and visitors' edits staying in their own browser
+- Data left in the browser after signing out (IndexedDB, local storage, service-worker caches)
+- Cross-site writes to the app's own API (the `Sec-Fetch-Site`/`Origin` check in `src/middleware.ts`)
 
 ## Out of scope
 

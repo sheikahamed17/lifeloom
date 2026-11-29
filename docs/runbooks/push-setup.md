@@ -34,6 +34,14 @@ echo 'PRIVATE_KEY_JSON_HERE' | wrangler secret put VAPID_PRIVATE_KEY
 
 (Replace `PRIVATE_KEY_JSON_HERE` with the full JSON object from the keygen script — e.g., `{"crv":"P-256","d":"...","ext":true,"key_ops":["sign"],"kty":"EC","x":"...","y":"..."}`)
 
+Optionally set the contact that push services see (`mailto:` or `https://`). Without it, your instance URL (`BETTER_AUTH_URL`) is used:
+
+```bash
+echo 'mailto:you@example.com' | wrangler secret put VAPID_SUBJECT
+```
+
+Push subscriptions must point at an `https://` push service on a public host name. The server refuses http, IP addresses and local names, and prunes any such subscription stored earlier instead of sending to it.
+
 Verify it's stored:
 
 ```bash

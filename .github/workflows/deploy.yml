@@ -47,9 +47,12 @@ jobs:
           NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ vars.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
         run: pnpm cf:build
 
-      - name: Verify CRON_SECRET provisioned
+      - name: Verify secrets provisioned
         run: |
-          pnpm exec wrangler secret list --config wrangler.prod.toml | grep -q CRON_SECRET || (echo "ERROR: CRON_SECRET not found in wrangler secrets" && exit 1)
+          secrets="$(pnpm exec wrangler secret list --config wrangler.prod.toml)"
+          echo "$secrets" | grep -q CRON_SECRET || (echo "ERROR: CRON_SECRET not found in wrangler secrets" && exit 1)
+          # Optional but recommended: without it, the first address to sign in becomes the owner.
+          echo "$secrets" | grep -q OWNER_EMAIL || echo "::warning::OWNER_EMAIL is not set. Set it with: wrangler secret put OWNER_EMAIL -c wrangler.prod.toml"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 

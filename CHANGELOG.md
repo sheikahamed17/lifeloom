@@ -9,8 +9,10 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+## [1.9.0] — 2026-11-28
+
 ### Security
-Fixes from a security test of a local instance (27 Nov 2026). No migration.
+Fixes from a security test of a local instance (27 Nov 2026). No migration. Two new optional secrets, `OWNER_EMAIL` (recommended) and `VAPID_SUBJECT`; the Deploy to Cloudflare button now asks for both, and the bundled deploy workflow warns when `OWNER_EMAIL` isn't set.
 
 - **Sync can't be broken by one op any more.** The server refuses an op whose payload carries the row's own bookkeeping (`id`, `user_id`, `field_hlcs`, `created_at`, `updated_at`, `deleted_at`), nests more than 32 levels, or has an "always file" list over 1,000 characters; such keys are also never copied when an op is applied, so ones stored earlier are harmless. An op stamped more than a day ahead of the server's clock is held on its device until the clock allows, and the sync cursor never runs ahead of the server's clock (less 5 minutes). One op stamped in the future, or a device whose clock ran ahead, used to hide later changes from other devices. A device skips an op it can't apply, records it, and carries on syncing; before, one such op stopped sync on every device for good. A cursor that isn't a valid one now gets a 400, and `/api/sync` takes only JSON.
 - **The public demo is read-only for visitors.** Their edits stay in their own browser; before, anything one visitor synced reached every other visitor.
@@ -270,7 +272,8 @@ See the [v1.1.0 release notes](https://github.com/sheikahamed17/lifeloom/release
 First stable release — the clean starting line.
 See the [v1.0.0 release notes](https://github.com/sheikahamed17/lifeloom/releases/tag/v1.0.0).
 
-[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.8.1...main
+[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.9.0...main
+[1.9.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.8.1...v1.9.0
 [1.8.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.0...v1.7.1

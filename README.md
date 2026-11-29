@@ -176,7 +176,8 @@ The button creates a copy of this repo in your GitHub, provisions a **fresh, iso
 - **`RESEND_API_KEY`** — free at [resend.com](https://resend.com) (sends your magic-link sign-in email)
 - **`BETTER_AUTH_SECRET`** and **`CRON_SECRET`** — any long random strings (`openssl rand -hex 32`)
 - **`BETTER_AUTH_URL`** — your instance URL; you can set a placeholder now and fix it after the first deploy prints the real one
-- **`VAPID_PUBLIC_KEY`** / **`VAPID_PRIVATE_KEY`** — optional, push only (`node scripts/generate-vapid-keys.mjs`)
+- **`VAPID_PUBLIC_KEY`** / **`VAPID_PRIVATE_KEY`** — optional, push only (`node scripts/generate-vapid-keys.mjs`); **`VAPID_SUBJECT`** — optional, the contact push services see (`mailto:you@example.com`; defaults to your instance URL)
+- **`OWNER_EMAIL`** — optional but recommended: your own email. Only it can ever get a sign-in link or an account, so nobody can claim your instance before you sign in
 
 Then sign in with your **Resend-account email** (the free sandbox sender only mails you) — no custom domain needed.
 

@@ -32,7 +32,16 @@ RESEND_API_KEY=
 # Push also needs NEXT_PUBLIC_VAPID_PUBLIC_KEY set as a build variable — see README.
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
+# Optional: the contact push services see, as mailto:you@example.com or an
+# https:// URL. Left empty, your instance URL (BETTER_AUTH_URL) is used.
+VAPID_SUBJECT=
 
 # --- Cron authentication (required) ---
 # Any long random string; guards the scheduled endpoints. `openssl rand -hex 32`
 CRON_SECRET=
+
+# --- Owner lock (optional, recommended) ---
+# Your own email, the one you sign in with. With it set, no other address can
+# get a sign-in link or an account, even before you've signed in for the first
+# time. Left empty, the first address to sign in becomes the owner.
+OWNER_EMAIL=

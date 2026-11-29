@@ -9,6 +9,12 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+### Security
+- **Static files now get security headers.** Files served straight from Workers static assets (built JavaScript and CSS, icons, the manifest, `sw.js`) never reach `next.config.ts`, so they were sent without the headers pages get. A new `public/_headers` adds `X-Content-Type-Options: nosniff`, `Strict-Transport-Security` and `Referrer-Policy` to them.
+
+### Performance
+- **Built bundles are cached for a year.** `/_next/static/*` files are renamed whenever they change, so browsers now keep them (`immutable`) instead of re-checking each one on every visit. `sw.js` and the other files still revalidate.
+
 ## [1.9.0] — 2026-11-28
 
 ### Security

@@ -1,0 +1,14 @@
+# Headers for files served straight from Workers static assets (the ASSETS binding).
+# Pages and API routes get theirs from next.config.ts; this file only covers the
+# built bundles, icons, manifest and sw.js, which never reach that code.
+
+# Build output: every deploy renames changed files, so they can be kept a year.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+
+# Everything else (sw.js included) keeps the default revalidation.
+/*
+  X-Content-Type-Options: nosniff
+  Strict-Transport-Security: max-age=31536000
+  Referrer-Policy: strict-origin-when-cross-origin

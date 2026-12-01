@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { buildSeeds } from '@/lib/demo-seed'
+import { makePeriodCalendar, periodKeyer } from '@/lib/money-period'
+import { buildSeeds, demoSalaryAt, DEMO_TZ } from '@/lib/demo-seed'
 import { extractAlertIdentifiers, matchAccountFromText, planAccountBackfill, type MatchableAccount } from '@/lib/account-match'
 import { pickDefaultAccountId } from '@/lib/default-account'
 import { MoneyPayloadSchema } from '@/lib/op-schemas/money'
@@ -102,5 +103,26 @@ describe('demo seed — insights', () => {
       expect(typeof m.spend_total).toBe('number')
       expect(typeof m.income_total).toBe('number')
     }
+  })
+})
+
+// The demo starts with payday months on, so its salary must open the current money month.
+describe('demo seed — payday month showcase', () => {
+  const at = (iso: string) => demoSalaryAt(new Date(iso).getTime())
+
+  it('dates the salary at 10:00 IST on the last working day of the month before', () => {
+    expect(at('2026-12-01T06:00:00Z')).toBe('2026-11-30T04:30:00.000Z')   // Mon 30 Nov
+    expect(at('2026-11-29T06:00:00Z')).toBe('2026-10-30T04:30:00.000Z')   // 31 Oct was a Saturday
+  })
+
+  it('never dates it in the future when payday is today', () => {
+    expect(at('2026-12-31T02:00:00Z')).toBe('2026-12-31T02:00:00.000Z')   // 07:30 IST on payday
+    expect(at('2026-12-31T06:00:00Z')).toBe('2026-12-31T04:30:00.000Z')
+  })
+
+  it('the seeded salary falls in the current payday month', () => {
+    const salary = buildSeeds().find(s => s.kind === 'money' && s.payload.category_id === 'demo-cat-salary')
+    const key = periodKeyer(makePeriodCalendar('payday'), DEMO_TZ)
+    expect(key(salary?.payload.occurred_at as string)).toBe(key(new Date().toISOString()))
   })
 })

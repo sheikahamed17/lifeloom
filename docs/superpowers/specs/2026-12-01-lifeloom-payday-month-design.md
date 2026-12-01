@@ -42,6 +42,8 @@ One pure module, `src/lib/money-period.ts`: `makePeriodCalendar`, `salaryDays`, 
 - Each component on Money home runs its own live query over entries and categories when payday months are on (one per component, as the panel already does).
 - The money list's "When" select works out its selected option from the dates. If the month's start moves (a salary logged early) while the filter is on, it shows "All time" but keeps the old range until it is chosen again.
 
+**Demo:** each reset turns payday months on in the demo's settings (undoing visitors' changes) and dates the sample salary at 10:00 IST on the current month's payday (`demoSalaryAt` in `src/lib/demo-seed.ts`), so Money home opens on "December from 30 Nov" with the salary under Earned.
+
 **Not changed:**
 - weekly digests;
 - the salary reminder;

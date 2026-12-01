@@ -3,6 +3,7 @@ import type { DB } from '@/lib/db'
 import type { Op } from '@/types/ops'
 import { materializeRow } from '@/lib/materialize'
 import { DEMO_USER } from '@/lib/demo'
+import { dayKeyer, dayStartIso, makePeriodCalendar } from '@/lib/money-period'
 
 // Seeds the SHARED demo account with realistic-but-fictional data across every
 // domain. Because Lifeloom is local-first (the client reads Dexie, populated by
@@ -30,6 +31,21 @@ function daysAhead(n: number): string {
 }
 function dayStr(n: number): string {
   return new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** The demo's time zone; the reset writes it into the demo's settings. */
+export const DEMO_TZ = 'Asia/Kolkata'
+
+/**
+ * When the demo salary lands: 10:00 local on the first day of the current payday
+ * month (the last working day of the month before), or now if that is still ahead.
+ * The demo starts with payday months on, so the salary always opens "this month".
+ */
+export function demoSalaryAt(nowMs: number = Date.now()): string {
+  const cal = makePeriodCalendar('payday')
+  const today = dayKeyer(DEMO_TZ)(new Date(nowMs).toISOString())
+  const start = new Date(dayStartIso(cal.startOf(cal.keyOfDay(today)), DEMO_TZ)).getTime() + 10 * 3_600_000
+  return new Date(Math.min(start, nowMs)).toISOString()
 }
 
 type Seed = { kind: Op['entity_kind']; id: string; at: string; payload: Record<string, unknown> }
@@ -61,8 +77,12 @@ export function buildSeeds(): Seed[] {
   add('account', 'demo-acct-savings', daysAgo(30), { name: 'Savings', type: 'asset', opening_balance: 12000000, currency: 'INR', icon: '🐷' })
 
   // --- Money (minor units, mixed categories/accounts/dates) ---
+  // The salary opens the current payday month (see demoSalaryAt).
+  {
+    const at = demoSalaryAt()
+    add('money', 'demo-money-salary', at, { amount: 8500000, currency: 'INR', direction: 'in', category_id: 'demo-cat-salary', account_id: 'demo-acct-bank', description: 'Salary — Contoso Ltd', occurred_at: at, source: 'manual', tags: [] })
+  }
   const money = [
-    ['Salary — Contoso Ltd', 8500000, 'in', 'demo-cat-salary', 'demo-acct-bank', 26],
     ['Demo Mart', 185000, 'out', 'demo-cat-groceries', 'demo-acct-bank', 24],
     ['Sample Cafe', 24000, 'out', 'demo-cat-dining', 'demo-acct-card', 22],
     ['MetroTransit pass', 60000, 'out', 'demo-cat-transport', 'demo-acct-bank', 21],
@@ -277,6 +297,14 @@ export async function seedDemo(db: Kysely<DB>): Promise<{ ops: number }> {
     .insertInto('user')
     .values({ id: DEMO_USER.id, email: DEMO_USER.email, name: DEMO_USER.name, email_verified: 1, created_at: now, updated_at: now })
     .onConflict(oc => oc.column('id').doNothing())
+    .execute()
+
+  // The demo shows payday months, and each reset undoes what visitors changed in Settings.
+  const prefs = { primary_currency: 'INR', tz: DEMO_TZ, fx_overrides: null, salary_reminder: 0, payday_month: 1, updated_at: new Date(now).toISOString() }
+  await db
+    .insertInto('user_prefs')
+    .values({ user_id: DEMO_USER.id, sms_ingest_token_hash: null, ...prefs })
+    .onConflict(oc => oc.column('user_id').doUpdateSet(prefs))
     .execute()
 
   hlcCounter = 0

@@ -19,7 +19,7 @@ import { usePeople } from '@/hooks/use-people'
 import { useAllPeople } from '@/hooks/use-all-people'
 import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { useAllCategories } from '@/hooks/use-all-categories'
-import { categorySuggester, merchantKey, reviewRows, type ReviewRow } from '@/lib/category-suggest'
+import { categorySuggester, fileAllLabel, fileAllText, merchantKey, reviewRows, type ReviewRow } from '@/lib/category-suggest'
 import { ruleCategory } from '@/lib/category-rules'
 import { amountInputText, checkPaidFor, type PaidForProblem } from '@/lib/paid-for'
 import { matchNames, suggestPayer } from '@/lib/people-match'
@@ -244,7 +244,8 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
             ? <span className="text-income">+{formatMinor(total, first.currency)}</span>
             : formatMinor(total, first.currency)}
           action={
-            <div className="flex items-center gap-1">
+            // Wraps at phone widths: the two actions side by side overflowed a 320 px screen.
+            <div className="flex max-w-full flex-wrap items-center gap-1">
               <Button
                 variant="link"
                 aria-label={`Go through the ${list.length} ${title} entries one by one`}
@@ -255,8 +256,13 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
               >
                 One by one
               </Button>
-              <Button variant="outline" aria-label={`File all ${list.length} ${title} entries under ${suggestion.name}`} onClick={() => void confirm(index, list, suggestion)}>
-                File all {list.length} as {suggestion.name}
+              <Button
+                variant="outline"
+                className="h-auto min-h-11 max-w-full shrink whitespace-normal py-2 text-left"
+                aria-label={fileAllLabel(list.length, suggestion.name, title)}
+                onClick={() => void confirm(index, list, suggestion)}
+              >
+                {fileAllText(list.length, suggestion.name)}
               </Button>
             </div>
           }

@@ -114,3 +114,16 @@ export function reviewRows(
       : [r],
   )
 }
+
+/** The text on a group row's one-tap button: "File all 5 as Groceries". */
+export function fileAllText(count: number, categoryName: string): string {
+  return `File all ${count} as ${categoryName}`
+}
+
+/**
+ * The button's accessible name. It starts with the visible text, so a voice-control
+ * user can say what they see (WCAG 2.5.3), then names the merchant for screen readers.
+ */
+export function fileAllLabel(count: number, categoryName: string, merchant: string): string {
+  return `${fileAllText(count, categoryName)}: the ${merchant} entries`
+}

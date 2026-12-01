@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { categorySuggester, merchantKey, reviewRows } from '@/lib/category-suggest'
+import { categorySuggester, fileAllLabel, fileAllText, merchantKey, reviewRows } from '@/lib/category-suggest'
 import type { CategoryRow, MoneyEntryRow } from '@/lib/dexie'
 import type { ReviewItem } from '@/lib/review-queue'
 
@@ -132,5 +132,16 @@ describe('reviewRows', () => {
     const a = fresh('INDBAZAAR', 21)
     const rows = reviewRows([item(a, { needsCategory: false, cardLast4: '5872' })], categorySuggester([...history, a], CATS))
     expect(rows).toEqual([{ kind: 'item', item: expect.anything(), suggestion: null }])
+  })
+})
+
+describe('fileAllText / fileAllLabel', () => {
+  it('names the action in the words the button shows', () => {
+    expect(fileAllText(2, 'Groceries')).toBe('File all 2 as Groceries')
+  })
+  it('starts the accessible name with the visible text, so voice control matches it (WCAG 2.5.3)', () => {
+    const label = fileAllLabel(2, 'Groceries', 'FRESH BASKET')
+    expect(label.startsWith(fileAllText(2, 'Groceries'))).toBe(true)
+    expect(label).toContain('FRESH BASKET')
   })
 })

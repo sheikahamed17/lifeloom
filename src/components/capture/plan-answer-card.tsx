@@ -10,6 +10,8 @@ import { db, type BudgetRow, type MoneyEntryRow } from '@/lib/dexie'
 import { applyLocalOp, generateOp, pushPullOnce } from '@/lib/sync-client'
 import { convertViaRates } from '@/lib/fx'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
+import { makeCategoryResolver } from '@/lib/category-resolve'
+import { dayKeyer, makePeriodCalendar, salaryDays } from '@/lib/money-period'
 import { runPlan, type AssistantPlanPayload, type PlanAccount, type PlanCategory, type PlanPerson, type PlanRun } from '@/lib/assistant-plan'
 import { revertItems, writeItems, type PlanItem, type PlanWriteIO } from '@/lib/plan-write'
 import type { ShareLike } from '@/lib/shares'
@@ -89,11 +91,16 @@ export function PlanAnswerCard({ userId, plan, source, onDismiss }: {
       tz: prefs.tz,
       nowIso: new Date().toISOString(),
       source,
+      // "This month" means the owner's money month (payday to payday when that setting is on).
+      months: makePeriodCalendar(
+        prefs.payday_month ? 'payday' : 'calendar',
+        prefs.payday_month ? salaryDays(snapshot.entries, makeCategoryResolver(snapshot.categories.map(c => ({ id: c.id, name: c.name, icon: null, kind: c.kind }))), dayKeyer(prefs.tz)) : [],
+      ),
       toPrimary: (amount, currency, at) => currency === primary
         ? amount
         : convertViaRates(amount, currency, primary, at, rates, prefs.fx_overrides ?? {})?.amount ?? 0,
     })
-  }, [snapshot, ratesReady, plan, source, prefs.primary_currency, prefs.tz, prefs.fx_overrides, rates])
+  }, [snapshot, ratesReady, plan, source, prefs.primary_currency, prefs.tz, prefs.payday_month, prefs.fx_overrides, rates])
 
   function focusHeading() {
     requestAnimationFrame(() => headingRef.current?.focus())

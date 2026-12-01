@@ -18,6 +18,8 @@ import { useAllCategories } from '@/hooks/use-all-categories'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useTransfers } from '@/hooks/use-transfers'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
+import { useMoneyMonths } from '@/hooks/use-money-months'
+import { lastPeriods } from '@/lib/money-period'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { makeCategoryResolver } from '@/lib/category-resolve'
 import { convertViaRates } from '@/lib/fx'
@@ -53,6 +55,12 @@ export default function AnalyticsPage() {
   const { rates } = useFxRates([...SUPPORTED_CURRENCIES])
 
   const nowMs = useMemo(() => new Date().getTime(), [])
+  // Months are the owner's money months (calendar or payday, in their zone); weeks stay Monday-aligned.
+  const months = useMoneyMonths(userId ?? undefined)
+  const monthsBack = useMemo(() => {
+    const key = months.periodOf(new Date(nowMs).toISOString())
+    return (n: number) => lastPeriods(months.cal, key, n, months.tz)
+  }, [months, nowMs])
 
   const resolve = useMemo(
     () =>
@@ -115,7 +123,10 @@ export default function AnalyticsPage() {
     [prefs.primary_currency, rates, prefs.fx_overrides],
   )
 
-  const periods = useMemo(() => analyticsPeriods(nowMs, bucket, count), [nowMs, bucket, count])
+  const periods = useMemo(
+    () => (bucket === 'month' ? monthsBack(count) : analyticsPeriods(nowMs, 'week', count)),
+    [monthsBack, nowMs, bucket, count],
+  )
 
   // Current net worth (for net worth series computation)
   const currentNet = useMemo(
@@ -134,8 +145,8 @@ export default function AnalyticsPage() {
 
   // Net worth series over time
   const netWorthSeriesData = useMemo(
-    () => netWorthSeries(currentNet, ledger, activeAccountIds, analyticsPeriods(nowMs, 'month', 6), toPrimaryEntry),
-    [currentNet, ledger, activeAccountIds, nowMs, toPrimaryEntry],
+    () => netWorthSeries(currentNet, ledger, activeAccountIds, monthsBack(6), toPrimaryEntry),
+    [currentNet, ledger, activeAccountIds, monthsBack, toPrimaryEntry],
   )
 
   // Compute spend and income series aligned 1:1 to periods
@@ -182,13 +193,13 @@ export default function AnalyticsPage() {
 
   // Compute spending anomalies (using month buckets, independent of period toggle)
   const anomalies = useMemo(() => {
-    const monthPeriods = analyticsPeriods(nowMs, 'month', 4)
+    const monthPeriods = monthsBack(4)
     const series = computeCategorySeries(
       entries.filter(e => !e.deleted_at),
       { periods: monthPeriods, resolve, toPrimary, topN: 50 },
     )
     return detectSpendingAnomalies(series)
-  }, [entries, nowMs, resolve, toPrimary])
+  }, [entries, monthsBack, resolve, toPrimary])
 
   const symbol = currencySymbol(prefs.primary_currency)
   const jpy = prefs.primary_currency === 'JPY'

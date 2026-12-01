@@ -5,7 +5,8 @@ import { useCategories } from '@/hooks/use-categories'
 import { useMoneyEntries } from '@/hooks/use-money-entries'
 import type { MoneyEntryRow } from '@/lib/dexie'
 import type { MoneyFilter, MoneySort } from '@/lib/money-filter-sort'
-import { monthBounds } from '@/lib/money-filter-sort'
+import { periodBoundsIso } from '@/lib/money-period'
+import { useMoneyMonths } from '@/hooks/use-money-months'
 import { FIELD_NATIVE_SELECT } from '@/components/shared/sort-control'
 import { Field, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/components/ui/native-select'
@@ -43,12 +44,17 @@ export function MoneyControls({ userId, filter, sort, onFilter, onSort }: Props)
 
   const sources: Array<MoneyEntryRow['source'] | 'all'> = ['all', 'manual', 'voice', 'receipt', 'sms', 'email', 'recurring']
 
-  // Month bounds: current and previous month. Read the clock inside useMemo (not
-  // the render body) to satisfy react-hooks/purity; mount-stable is fine here
-  // (a session spanning a UTC month rollover is rare and only affects which
-  // date-range option shows as selected).
-  const currentMonthBounds = useMemo(() => monthBounds(new Date().getTime(), 0), [])
-  const previousMonthBounds = useMemo(() => monthBounds(new Date().getTime(), 1), [])
+  // This and last money month (calendar or payday, in the owner's zone). Read the clock
+  // inside useMemo (not the render body) to satisfy react-hooks/purity; a session that
+  // spans a month change only affects which date-range option shows as selected.
+  const months = useMoneyMonths(userId)
+  const { currentMonthBounds, previousMonthBounds } = useMemo(() => {
+    const key = months.periodOf(new Date().toISOString())
+    return {
+      currentMonthBounds: periodBoundsIso(months.cal, key, months.tz),
+      previousMonthBounds: periodBoundsIso(months.cal, months.cal.shift(key, -1), months.tz),
+    }
+  }, [months])
 
   const handleDateRangeChange = (range: 'this-month' | 'last-month' | 'all') => {
     if (range === 'this-month') {

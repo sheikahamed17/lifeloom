@@ -12,7 +12,8 @@ import { convertViaRates } from '@/lib/fx'
 import { currencySymbol } from '@/lib/currency'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
 import { upcomingOccurrences, forecastSummary } from '@/lib/forecast'
-import { monthBounds } from '@/lib/money-filter-sort'
+import { periodBoundsIso } from '@/lib/money-period'
+import { useMoneyMonths } from '@/hooks/use-money-months'
 import { makeCategoryResolver } from '@/lib/category-resolve'
 import { formatLocalDate } from '@/lib/format'
 import Link from 'next/link'
@@ -30,6 +31,8 @@ export function UpcomingWidget({ userId }: Props) {
   const { rates } = useFxRates([...SUPPORTED_CURRENCIES])
   const allCats = useAllCategories(userId)
 
+  const months = useMoneyMonths(userId)
+
   // Memoized current time in milliseconds
   const nowMs = useMemo(() => new Date().getTime(), [])
 
@@ -37,14 +40,16 @@ export function UpcomingWidget({ userId }: Props) {
   const { fromIso, toIso, monthFrom, monthTo } = useMemo(() => {
     const from = new Date(nowMs).toISOString()
     const to = new Date(nowMs + 30 * 24 * 60 * 60 * 1000).toISOString()
-    const bounds = monthBounds(nowMs, 0)
+    // The money month: calendar, or payday to payday when that setting is on.
+    const now = new Date(nowMs).toISOString()
+    const bounds = periodBoundsIso(months.cal, months.periodOf(now), months.tz)
     return {
       fromIso: from,
       toIso: to,
       monthFrom: bounds.from,
       monthTo: bounds.to,
     }
-  }, [nowMs])
+  }, [nowMs, months])
 
   // Category resolver
   const resolve = useMemo(

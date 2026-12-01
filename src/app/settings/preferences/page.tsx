@@ -24,7 +24,7 @@ import { SELECT_CLASS, SettingsCard } from '../_ui'
 import { PageShell } from '@/components/layout/page-shell'
 
 const BACK = { href: '/settings', label: 'Settings' }
-const DESCRIPTION = 'Currency, time zone and notifications.'
+const DESCRIPTION = 'Currency, money month, time zone and notifications.'
 const LABEL = 'text-[13px] font-semibold text-muted-foreground'
 const HELP = 'text-[13px] leading-[1.45] text-muted-foreground'
 /** One ruled 60px row. */
@@ -42,6 +42,7 @@ export default function PreferencesPage() {
     tz: prefs.tz,
     fxOverrides: prefs.fx_overrides,
     salaryReminder: prefs.salary_reminder,
+    paydayMonth: prefs.payday_month,
   })
   const [tzQuery, setTzQuery] = useState('')
   const [busy, setBusy] = useState(false)
@@ -61,12 +62,13 @@ export default function PreferencesPage() {
 
   // Sync local state with prefs when they change (but not while dirty)
   useEffect(() => {
-    if (!dirty && (previousPrefsRef.current.primary_currency !== prefs.primary_currency || previousPrefsRef.current.tz !== prefs.tz || previousPrefsRef.current.salary_reminder !== prefs.salary_reminder)) {
+    if (!dirty && (previousPrefsRef.current.primary_currency !== prefs.primary_currency || previousPrefsRef.current.tz !== prefs.tz || previousPrefsRef.current.salary_reminder !== prefs.salary_reminder || previousPrefsRef.current.payday_month !== prefs.payday_month)) {
       setState({
         primaryCurrency: prefs.primary_currency,
         tz: prefs.tz,
         fxOverrides: prefs.fx_overrides,
         salaryReminder: prefs.salary_reminder,
+        paydayMonth: prefs.payday_month,
       })
     }
     previousPrefsRef.current = prefs
@@ -86,7 +88,7 @@ export default function PreferencesPage() {
     setBusy(true)
     setSaveError(null)
     try {
-      await savePrefs({ primary_currency: state.primaryCurrency, tz: state.tz, fx_overrides: state.fxOverrides, salary_reminder: state.salaryReminder })
+      await savePrefs({ primary_currency: state.primaryCurrency, tz: state.tz, fx_overrides: state.fxOverrides, salary_reminder: state.salaryReminder, payday_month: state.paydayMonth })
       setDirty(false)
     } catch (err) {
       console.error('save prefs', err)
@@ -169,6 +171,23 @@ export default function PreferencesPage() {
           {fxEntries.length === 0 && <li className="flex min-h-13 items-center border-b border-border text-[15px] text-muted-foreground">None set.</li>}
         </ul>
         <FxAddRow onAdd={(cur, rate) => { setState(s => ({ ...s, fxOverrides: { ...s.fxOverrides, [cur]: rate } })); setDirty(true); setSaveError(null) }} />
+      </SettingsCard>
+
+      <SettingsCard title="Money month" className="gap-0" contentClassName="gap-0">
+        <Field orientation="horizontal" className={cn(ROW, 'items-center! gap-4 py-3')}>
+          <FieldContent className="gap-0.5">
+            <FieldLabel htmlFor="pref-payday-month" className="text-[15px] font-semibold tracking-normal text-foreground">Start each month on payday</FieldLabel>
+            <FieldDescription id="pref-payday-month-help" className={HELP}>
+              Each month starts on the last working day (Monday to Friday) of the month before, so your salary and what you spend from it fall in the same month. December starts on the last working day of November. If you log income in a category named Salary up to a week before that day, the month starts on that entry instead. Totals, budgets, filters and charts all use these months.
+            </FieldDescription>
+          </FieldContent>
+          <Switch
+            id="pref-payday-month"
+            aria-describedby="pref-payday-month-help"
+            checked={state.paydayMonth}
+            onCheckedChange={v => { setState(s => ({ ...s, paydayMonth: v })); setDirty(true); setSaveError(null) }}
+          />
+        </Field>
       </SettingsCard>
 
       <SettingsCard title="Time zone" className="gap-0" contentClassName="gap-0">
@@ -305,6 +324,7 @@ export default function PreferencesPage() {
                 tz: prefs.tz,
                 fxOverrides: prefs.fx_overrides,
                 salaryReminder: prefs.salary_reminder,
+                paydayMonth: prefs.payday_month,
               })
               setDirty(false)
               setSaveError(null)

@@ -21,6 +21,8 @@ const PutSchema = z.object({
   // Optional so an older cached client that omits it doesn't reset the flag —
   // the PUT preserves the stored value when this is absent.
   salary_reminder: z.boolean().optional(),
+  // Same: optional and preserved when absent.
+  payday_month: z.boolean().optional(),
 })
 
 function parseOverrides(raw: unknown): Record<string, number> {
@@ -49,7 +51,7 @@ export async function GET(req: Request) {
     .executeTakeFirst()
 
   if (!row) {
-    return NextResponse.json({ ...DEFAULTS, fx_overrides: {}, salary_reminder: false, user_id: session.user.id })
+    return NextResponse.json({ ...DEFAULTS, fx_overrides: {}, salary_reminder: false, payday_month: false, user_id: session.user.id })
   }
   return NextResponse.json({
     user_id: row.user_id,
@@ -57,6 +59,7 @@ export async function GET(req: Request) {
     tz: row.tz,
     fx_overrides: parseOverrides(row.fx_overrides),
     salary_reminder: row.salary_reminder === 1,
+    payday_month: row.payday_month === 1,
     updated_at: row.updated_at,
   })
 }
@@ -77,10 +80,11 @@ export async function PUT(req: Request) {
     : {}
   const fxJson = Object.keys(fxClean).length ? JSON.stringify(fxClean) : null
 
-  // Preserve the stored salary_reminder when the client omits it (older cached
-  // client saving other prefs must not silently turn the reminder off).
-  const existing = await db.selectFrom('user_prefs').where('user_id', '=', session.user.id).select('salary_reminder').executeTakeFirst()
+  // Preserve the stored flags when the client omits them (an older cached
+  // client saving other prefs must not silently turn them off).
+  const existing = await db.selectFrom('user_prefs').where('user_id', '=', session.user.id).select(['salary_reminder', 'payday_month']).executeTakeFirst()
   const salaryReminder = (parsed.data.salary_reminder ?? (existing?.salary_reminder === 1)) ? 1 : 0
+  const paydayMonth = (parsed.data.payday_month ?? (existing?.payday_month === 1)) ? 1 : 0
 
   const now = new Date().toISOString()
   await db
@@ -91,6 +95,7 @@ export async function PUT(req: Request) {
       tz: parsed.data.tz,
       fx_overrides: fxJson,
       salary_reminder: salaryReminder,
+      payday_month: paydayMonth,
       updated_at: now,
     })
     .onConflict(oc => oc.column('user_id').doUpdateSet({
@@ -98,6 +103,7 @@ export async function PUT(req: Request) {
       tz: parsed.data.tz,
       fx_overrides: fxJson,
       salary_reminder: salaryReminder,
+      payday_month: paydayMonth,
       updated_at: now,
     }))
     .execute()
@@ -108,6 +114,7 @@ export async function PUT(req: Request) {
     tz: parsed.data.tz,
     fx_overrides: fxClean,
     salary_reminder: salaryReminder === 1,
+    payday_month: paydayMonth === 1,
     updated_at: now,
   })
 }

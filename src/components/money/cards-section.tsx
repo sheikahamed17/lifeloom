@@ -10,6 +10,7 @@ import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { withSettlements } from '@/lib/shares'
 import { useTransfers } from '@/hooks/use-transfers'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
+import { useMoneyMonths } from '@/hooks/use-money-months'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { convertViaRates } from '@/lib/fx'
 import { currencySymbol } from '@/lib/currency'
@@ -33,6 +34,7 @@ export function CardsSection({ userId }: Props) {
   const { prefs } = useUserPrefs()
   const { rates } = useFxRates([...SUPPORTED_CURRENCIES])
   const now = useMemo(() => new Date().toISOString(), [])
+  const months = useMoneyMonths(userId)
 
   const liabilities = useMemo(() => accounts.filter(a => a.type === 'liability'), [accounts])
 
@@ -45,8 +47,8 @@ export function CardsSection({ userId }: Props) {
   )
 
   const summaries = useMemo(
-    () => liabilities.map(acct => ({ acct, s: cardSummary(acct, entries, transfers, now, prefs.tz, (e: MoneyEntryRow) => toAcct(e, acct)) })),
-    [liabilities, entries, transfers, now, prefs.tz, toAcct],
+    () => liabilities.map(acct => ({ acct, s: cardSummary(acct, entries, transfers, now, prefs.tz, (e: MoneyEntryRow) => toAcct(e, acct), 5, months.periodOf) })),
+    [liabilities, entries, transfers, now, prefs.tz, toAcct, months.periodOf],
   )
 
   if (liabilities.length === 0) return null

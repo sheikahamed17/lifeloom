@@ -6,7 +6,9 @@ import { isAuthorizedCron } from '@/lib/cron-auth'
 import { sendPushToUser } from '@/lib/web-push'
 import { vapidEnv } from '@/lib/vapid-env'
 import { convertViaRates, parseFxOverrides } from '@/lib/fx'
-import { computeBudgetProgress, yearMonthInTz } from '@/lib/budget-exec'
+import { computeBudgetProgress } from '@/lib/budget-exec'
+import { dayKeyer, makePeriodCalendar, periodKeyer, salaryDays } from '@/lib/money-period'
+import { makeCategoryResolver } from '@/lib/category-resolve'
 import { withYourShare } from '@/lib/shares'
 import type { BudgetRow, MoneyEntryRow } from '@/lib/dexie'
 
@@ -43,7 +45,22 @@ export async function POST(req: Request) {
       const primary = prefs?.primary_currency ?? 'INR'
       const tz = prefs?.tz ?? 'Asia/Kolkata'
       const fxOverrides = parseFxOverrides(prefs?.fx_overrides)
-      const monthKey = yearMonthInTz(now, tz)
+
+      // The owner's money month: calendar, or payday to payday (matched to logged salaries).
+      let salary: string[] = []
+      if (prefs?.payday_month === 1) {
+        const income = await db.selectFrom('money_entries')
+          .where('user_id', '=', userId)
+          .where('direction', '=', 'in')
+          .where('deleted_at', 'is', null)
+          .select(['direction', 'category_id', 'occurred_at', 'deleted_at', 'settles_person_id'])
+          .execute()
+        const cats = await db.selectFrom('categories').where('user_id', '=', userId).select(['id', 'name', 'kind']).execute()
+        const resolve = makeCategoryResolver(cats.map(c => ({ id: c.id, name: c.name, icon: null, kind: c.kind })))
+        salary = salaryDays(income as Parameters<typeof salaryDays>[0], resolve, dayKeyer(tz))
+      }
+      const periodOf = periodKeyer(makePeriodCalendar(prefs?.payday_month === 1 ? 'payday' : 'calendar', salary), tz)
+      const monthKey = periodOf(now)
 
       const moneyRaw = await db.selectFrom('money_entries')
         .where('user_id', '=', userId)
@@ -66,7 +83,7 @@ export async function POST(req: Request) {
         return conv ? conv.amount : e.amount
       }
 
-      const progress = computeBudgetProgress(money, userBudgets as unknown as BudgetRow[], monthKey, tz, toPrimary)
+      const progress = computeBudgetProgress(money, userBudgets as unknown as BudgetRow[], monthKey, tz, toPrimary, periodOf)
 
       const divisor = primary === 'JPY' ? 1 : 100
       for (const p of progress) {

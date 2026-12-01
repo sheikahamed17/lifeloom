@@ -29,13 +29,15 @@ export function computeBudgetProgress(
   monthKey: string,
   tz: string,
   toPrimary: (e: MoneyEntryRow) => number,
+  /** Month key of an entry; defaults to its calendar month in `tz`. Pass the money-month keyer for payday months. */
+  periodOf: (iso: string) => string = iso => yearMonthInTz(iso, tz),
 ): BudgetProgress[] {
   const spentByCat = new Map<string, number>()
   for (const e of entries) {
     if (e.deleted_at) continue
     if (e.direction !== 'out') continue
     if (!e.category_id) continue
-    if (yearMonthInTz(e.occurred_at, tz) !== monthKey) continue
+    if (periodOf(e.occurred_at) !== monthKey) continue
     spentByCat.set(e.category_id, (spentByCat.get(e.category_id) ?? 0) + toPrimary(e))
   }
 

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { computeBudgetProgress, yearMonthInTz } from '@/lib/budget-exec'
 import type { BudgetRow, MoneyEntryRow } from '@/lib/dexie'
+import { makePeriodCalendar, periodKeyer } from '@/lib/money-period'
 
 const budget = (over: Partial<BudgetRow> = {}): BudgetRow => ({
   id: 'cat-1', user_id: 'u1', category_id: 'cat-1', amount: 100000, currency: 'INR',
@@ -62,5 +63,14 @@ describe('computeBudgetProgress', () => {
     const [p] = computeBudgetProgress([], [budget()], '2026-07', 'Asia/Kolkata', idToPrimary)
     expect(p.spent).toBe(0)
     expect(p.state).toBe('ok')
+  })
+})
+
+describe('computeBudgetProgress — payday months', () => {
+  it('counts spend from the payday (Tue 30 Jun, last working day of June) in July', () => {
+    const periodOf = periodKeyer(makePeriodCalendar('payday'), 'Asia/Kolkata')
+    const entries = [money({ amount: 50000, occurred_at: '2026-06-30T06:00:00.000Z' }), money({ amount: 1000, occurred_at: '2026-06-29T06:00:00.000Z' })]
+    expect(computeBudgetProgress(entries, [budget()], '2026-07', 'Asia/Kolkata', idToPrimary)[0].spent).toBe(0)
+    expect(computeBudgetProgress(entries, [budget()], '2026-07', 'Asia/Kolkata', idToPrimary, periodOf)[0].spent).toBe(50000)
   })
 })

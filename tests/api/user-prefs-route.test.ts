@@ -175,4 +175,36 @@ describe('/api/user-prefs', () => {
       expect(userPrefsTable[0].tz).toBe('Europe/Berlin')
     })
   })
+
+  describe('payday_month', () => {
+    const put = (body: Record<string, unknown>) => PUT(new Request('http://x/api/user-prefs', {
+      method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ primary_currency: 'INR', tz: 'Asia/Kolkata', ...body }),
+    }))
+
+    it('is off by default and reads back as a boolean', async () => {
+      let body = await (await GET(new Request('http://x/api/user-prefs'))).json() as { payday_month: boolean }
+      expect(body.payday_month).toBe(false)
+      userPrefsTable.push({ user_id: 'u1', primary_currency: 'INR', tz: 'Asia/Kolkata', payday_month: 1, updated_at: '2026-12-01T00:00:00Z' } as never)
+      body = await (await GET(new Request('http://x/api/user-prefs'))).json() as { payday_month: boolean }
+      expect(body.payday_month).toBe(true)
+    })
+
+    it('stores it as 0/1', async () => {
+      const res = await put({ payday_month: true })
+      expect(res.status).toBe(200)
+      expect((userPrefsTable[0] as unknown as { payday_month: number }).payday_month).toBe(1)
+      expect((await res.json() as { payday_month: boolean }).payday_month).toBe(true)
+    })
+
+    it('keeps the stored value when an older client leaves it out', async () => {
+      userPrefsTable.push({ user_id: 'u1', primary_currency: 'INR', tz: 'Asia/Kolkata', payday_month: 1, updated_at: '2026-12-01T00:00:00Z' } as never)
+      await put({ primary_currency: 'USD' })
+      expect((userPrefsTable[0] as unknown as { payday_month: number }).payday_month).toBe(1)
+    })
+
+    it('rejects a non-boolean', async () => {
+      expect((await put({ payday_month: 'yes' })).status).toBe(400)
+    })
+  })
 })

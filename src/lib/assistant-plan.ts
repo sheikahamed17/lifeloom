@@ -237,7 +237,7 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
     let list = [...working.values()].filter(e => !isRepayment(e) && e.direction === where.direction)
     if (where.period) {
       // "This month" from the model is a calendar month; in payday mode it means the payday month.
-      const period = (ctx.months && paydayPeriodFor(where.period, ctx.months, ctx.tz)) ?? where.period
+      const period = (ctx.months && paydayPeriodFor(where.period, ctx.months, ctx.tz, time(ctx.nowIso))) ?? where.period
       const from = time(period.from)
       const to = time(period.to)
       list = list.filter(e => time(e.occurred_at) >= from && time(e.occurred_at) < to)

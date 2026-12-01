@@ -111,6 +111,12 @@ export type SeriesOptions = {
   direction: 'out' | 'in'
 }
 
+/** Month buckets other than UTC calendar months: the owner's money months (money-period.ts). */
+export type SeriesMonths = {
+  keyOf: (iso: string) => string
+  shift: (key: string, delta: number) => string
+}
+
 export type SeriesResult = {
   label: string
   amount: number
@@ -120,11 +126,14 @@ export type SeriesResult = {
  * Compute time-series breakdown bucketed by day/week/month.
  * Returns array of { label, amount } sorted chronologically.
  * toPrimary receives the whole entry and returns its amount converted to primary currency.
+ * With `months`, month buckets are those money months (labelled by key) instead of UTC
+ * calendar months; day and week buckets are unchanged.
  */
 export function computeMoneySeries(
   entries: MoneyEntryRow[],
   options: SeriesOptions,
   toPrimary: (entry: MoneyEntryRow) => number,
+  months?: SeriesMonths,
 ): SeriesResult[] {
   const { from, to, bucket, direction } = options
 
@@ -154,6 +163,9 @@ export function computeMoneySeries(
       buckets.set(label, 0)
       current.setUTCDate(current.getUTCDate() + 7)
     }
+  } else if (bucket === 'month' && months) {
+    const last = months.keyOf(new Date(toDate.getTime() - 1).toISOString())
+    for (let key = months.keyOf(fromDate.toISOString()); key && key <= last; key = months.shift(key, 1)) buckets.set(key, 0)
   } else if (bucket === 'month') {
     // Monthly buckets
     const current = new Date(Date.UTC(fromDate.getUTCFullYear(), fromDate.getUTCMonth(), 1))
@@ -180,6 +192,8 @@ export function computeMoneySeries(
       const monday = new Date(entryDate)
       monday.setUTCDate(monday.getUTCDate() - (day - 1))
       bucketKey = monday.toISOString().split('T')[0]
+    } else if (months) {
+      bucketKey = months.keyOf(e.occurred_at)
     } else {
       // month
       bucketKey = entryDate.toISOString().split('T')[0].slice(0, 7)

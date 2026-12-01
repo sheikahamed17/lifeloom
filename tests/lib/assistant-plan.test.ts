@@ -567,6 +567,13 @@ describe('runPlan — payday months', () => {
     expect(runPlan(find, ctx({ entries: [lateOct], months })).reply).toBe('1 entry, ₹100')
   })
 
+  it('reads "this month so far" (the 1st up to now) as the payday month so far', () => {
+    const soFar = { from: THIS_MONTH.from, to: NOW, label: 'this month so far' }
+    const find = plan([{ id: 's1', op: 'find_money', where: { text_any: ['bigbasket'], period: soFar } }])
+    expect(runPlan(find, ctx({ entries: [lateOct] })).reply).not.toContain('₹100')
+    expect(runPlan(find, ctx({ entries: [lateOct], months })).reply).toBe('1 entry, ₹100')
+  })
+
   it('counts budgets over the payday month', () => {
     const status = plan([{ id: 's1', op: 'budget_status', category: 'Food' }])
     expect(runPlan(status, ctx({ entries: [lateOct] })).reply).toBe('Food: ₹0 of ₹1,000 this month, ₹1,000 left')

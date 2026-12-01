@@ -6,8 +6,12 @@ import {
   periodBoundsIso,
   lastPeriods,
   paydayPeriodFor,
+  periodKeyer,
   SALARY_SNAP_DAYS,
+  SO_FAR_SLACK_MS,
 } from '@/lib/money-period'
+import { computeMoneySeries } from '@/lib/query-money-exec'
+import type { MoneyEntryRow } from '@/lib/dexie'
 
 const payday = makePeriodCalendar('payday')
 const calendar = makePeriodCalendar('calendar')
@@ -181,5 +185,55 @@ describe('paydayPeriodFor (a calendar month the assistant named → the payday m
 
   it('does nothing in calendar mode', () => {
     expect(paydayPeriodFor({ from: '2026-12-01T00:00:00Z', to: '2027-01-01T00:00:00Z' }, calendar, tz)).toBeNull()
+  })
+
+  describe('"this month so far" (the 1st up to now)', () => {
+    const now = new Date('2026-12-02T06:00:00Z').getTime()   // 2 Dec, 11:30 IST
+    const soFar = (from: string, to = new Date(now).toISOString()) => paydayPeriodFor({ from, to }, payday, tz, now)
+
+    it('runs from payday (30 Nov) up to now, from local or UTC midnight on the 1st', () => {
+      const want = { key: '2026-12', from: '2026-11-29T18:30:00.000Z', to: '2026-12-02T06:00:00.000Z' }
+      expect(soFar('2026-11-30T18:30:00Z')).toEqual(want)
+      expect(soFar('2026-12-01T00:00:00Z')).toEqual(want)
+    })
+
+    it('allows the end a few minutes off the clock, but not more', () => {
+      expect(soFar('2026-12-01T00:00:00Z', new Date(now - SO_FAR_SLACK_MS).toISOString())?.key).toBe('2026-12')
+      expect(soFar('2026-12-01T00:00:00Z', new Date(now - SO_FAR_SLACK_MS - 60_000).toISOString())).toBeNull()
+    })
+
+    it('leaves a range that only looks similar alone: the first week, or no clock given', () => {
+      expect(soFar('2026-12-01T00:00:00Z', '2026-12-08T00:00:00Z')).toBeNull()
+      expect(paydayPeriodFor({ from: '2026-12-01T00:00:00Z', to: new Date(now).toISOString() }, payday, tz)).toBeNull()
+    })
+
+    it('stops at the end of the payday month when it has already ended (30 Nov, after payday)', () => {
+      const evening = new Date('2026-11-30T14:00:00Z').getTime()   // 19:30 IST on payday
+      const p = paydayPeriodFor({ from: '2026-10-31T18:30:00Z', to: new Date(evening).toISOString() }, payday, tz, evening)
+      expect(p).toEqual({ key: '2026-11', from: '2026-10-29T18:30:00.000Z', to: '2026-11-29T18:30:00.000Z' })
+    })
+  })
+})
+
+describe('month buckets in answers follow money months', () => {
+  const tz = 'Asia/Kolkata'
+  const entry = (id: string, occurred_at: string, amount: number) => ({
+    id, user_id: 'u', amount, currency: 'INR', direction: 'out', category_id: null, description: null, occurred_at,
+    source: 'manual', receipt_key: null, raw_input: null, recurring_rule_id: null, merchant: null, tags: [], account_id: null,
+    field_hlcs: {}, deleted_at: null, created_at: '', updated_at: '',
+  }) as MoneyEntryRow
+  // 29 Nov is November; 30 Nov 10:00 IST (payday) is December.
+  const entries = [entry('a', '2026-11-29T06:00:00Z', 100), entry('b', '2026-11-30T04:30:00Z', 200), entry('c', '2026-12-10T06:00:00Z', 50)]
+  const options = { from: '2026-10-29T18:30:00Z', to: '2026-12-30T18:30:00Z', bucket: 'month' as const, direction: 'out' as const }
+
+  it('puts payday spending in the new month', () => {
+    const series = computeMoneySeries(entries, options, e => e.amount, { keyOf: periodKeyer(payday, tz), shift: payday.shift })
+    expect(series).toEqual([{ label: '2026-11', amount: 100 }, { label: '2026-12', amount: 250 }])
+  })
+
+  it('without money months, keeps UTC calendar months', () => {
+    const series = computeMoneySeries(entries, options, e => e.amount)
+    expect(series.map(s => s.label)).toEqual(['2026-10', '2026-11', '2026-12'])
+    expect(series.find(s => s.label === '2026-11')?.amount).toBe(300)
   })
 })

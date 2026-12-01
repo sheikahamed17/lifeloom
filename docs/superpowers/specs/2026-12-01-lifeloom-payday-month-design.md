@@ -31,23 +31,27 @@ One pure module, `src/lib/money-period.ts`: `makePeriodCalendar`, `salaryDays`, 
 | Money list "This month / Last month" filter | Money-month bounds |
 | Upcoming widget's month-end forecast | Money-month bounds |
 | Analytics month buckets, net-worth series, anomalies | `lastPeriods`; weeks unchanged |
-| Answers to "this month" / "last month" (query card, assistant `find_money` and `budget_status`) | A calendar month from the model maps to the payday month of that name (`paydayPeriodFor`); "vs last month" compares with the payday month before; any other range is used as given |
+| Answers to "this month" / "last month" (query card, assistant `find_money` and `budget_status`) | A calendar month from the model maps to the payday month of that name (`paydayPeriodFor`); "vs last month" compares with the payday month before; "this month so far" (the 1st up to within 15 minutes of now) maps to the payday month up to now; any other range is used as given |
+| Month buckets in a series answer ("spending by month") | Money months in the owner's time zone (`computeMoneySeries` with `months`); day and week buckets unchanged |
 
 **Side fixes:**
 - Analytics months, the money filter, the category breakdown and the forecast used UTC month bounds. They now use the owner's time zone in both modes, as the panel and budgets already did. For an owner in India, an entry made between midnight and 05:30 on the 1st now counts in the new month. Analytics weeks still start at Monday 00:00 UTC.
 - **Settings survive a cold start and offline.** The last settings the server confirmed are kept in `localStorage` (`pulse.userPrefs`, `src/lib/prefs-store.ts`) and shown at once, then replaced by the server's answer. Before this, the first screen used the defaults until the request returned, and offline it stayed on the defaults, so payday months would have switched off. Sign-out clears the key with the other `pulse` keys.
 
+**Fixed after launch (follow-up PR):**
+- "This month so far" is mapped too. A range from a calendar 1st that ends within 15 minutes of now reads as "so far", so "the first week of November" is still used as given. The query prompt asks the model to end such a range at exactly now. A plan replayed long after it was made falls back to the calendar range.
+- The money list's "When" select remembers the option chosen (`MoneyFilter.range`). If the month's bounds move (a salary logged early, or the month turning over), the dates follow (`followDateRange`).
+- Month buckets in series answers use money months.
+
 **Known limits:**
-- Only exact calendar-month ranges from the model are mapped. "This month so far", with `to` set to now, stays a calendar range, because it can't be told apart from "the first week of November".
 - Each component on Money home runs its own live query over entries and categories when payday months are on (one per component, as the panel already does).
-- The money list's "When" select works out its selected option from the dates. If the month's start moves (a salary logged early) while the filter is on, it shows "All time" but keeps the old range until it is chosen again.
 
 **Demo:** each reset turns payday months on in the demo's settings (undoing visitors' changes) and dates the sample salary at 10:00 IST on the current month's payday (`demoSalaryAt` in `src/lib/demo-seed.ts`), so Money home opens on "December from 30 Nov" with the salary under Earned.
 
 **Not changed:**
 - weekly digests;
 - the salary reminder;
-- the day-bucketed series inside query answers;
+- day and week buckets inside query answers;
 - credit-card statement cycles, which are a separate concept and still not modelled.
 
 ## Tests

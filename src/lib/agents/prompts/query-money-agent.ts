@@ -39,6 +39,7 @@ Rules:
    - "this week" → start of current week (Monday) ${userTz}, exclusive end = next Monday
    - "last week" → previous full week
    - "this month" / "last month" → calendar month bounds
+   - "this month so far" / "so far this month" → from the 1st of this month to exactly nowIso
    - "today" / "yesterday" → 24h window
    - "this year" / "last year" → calendar year
    - "last N days" → rolling N-day window ending at nowIso

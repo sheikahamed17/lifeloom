@@ -62,6 +62,10 @@ overrides:
   # fast-xml-parser <=5.11.2 (low, quadratic CPU on unterminated stop-node tags) via
   # OpenNext's @aws-sdk/xml-builder; same major, so version-scoped like zod.
   'fast-xml-parser@<5.12.0': '^5.12.1'
+  # 2026-12-01: cross-spawn 7.0.x (GHSA-ghv9-86vm-4v8m, critical, command injection on
+  # Windows when spawning batch files) is fixed in 7.1.0. Only ESLint pulls it in (lint
+  # only, never in the Worker). Major-scoped key (zod trap above).
+  'cross-spawn@7': '^7.1.0'
   # deepmerge (low, no patched release) came only from the shadcn CLI's registry code.
   # The app needed just shadcn's stylesheet, now vendored as src/app/shadcn-tailwind.css,
   # so `shadcn` is no longer a dependency; run it with `pnpm dlx shadcn@4 add <name>`.

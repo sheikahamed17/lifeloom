@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { filterSortMoney, EMPTY_MONEY_FILTER } from './money-filter-sort'
+import { filterSortMoney, EMPTY_MONEY_FILTER, followDateRange, selectedDateRange } from './money-filter-sort'
 import type { MoneyEntryRow } from '@/lib/dexie'
 
 const row = (o: Partial<MoneyEntryRow>): MoneyEntryRow => ({
@@ -133,5 +133,31 @@ describe('filterSortMoney', () => {
     const original = [...rows]
     filterSortMoney(rows, EMPTY_MONEY_FILTER, 'amount-desc', resolve)
     expect(rows).toEqual(original)
+  })
+})
+
+describe('the When select (this / last money month)', () => {
+  // December from payday 30 Nov; a salary logged on 27 Nov moves the start to 27 Nov.
+  const before = { from: '2026-11-29T18:30:00.000Z', to: '2026-12-30T18:30:00.000Z' }
+  const after = { from: '2026-11-26T18:30:00.000Z', to: '2026-12-30T18:30:00.000Z' }
+  const last = { from: '2026-10-29T18:30:00.000Z', to: '2026-11-29T18:30:00.000Z' }
+  const chosen = { ...EMPTY_MONEY_FILTER, ...before, range: 'this-month' as const }
+
+  it('keeps showing the chosen month and moves its dates when the start moves', () => {
+    expect(selectedDateRange(chosen, after, last)).toBe('this-month')
+    expect(followDateRange(chosen, after, last)).toEqual({ ...chosen, ...after })
+    expect(followDateRange({ ...chosen, ...after }, after, last)).toBeNull()
+  })
+
+  it('follows last month too, and leaves other filters alone', () => {
+    const lastChosen = { ...EMPTY_MONEY_FILTER, categoryName: 'Food', from: 'x', to: 'y', range: 'last-month' as const }
+    expect(followDateRange(lastChosen, after, last)).toEqual({ ...lastChosen, ...last })
+  })
+
+  it('without a chosen month, reads the option from the dates, and never moves them', () => {
+    expect(selectedDateRange({ ...EMPTY_MONEY_FILTER, ...before }, before, last)).toBe('this-month')
+    expect(selectedDateRange({ ...EMPTY_MONEY_FILTER, ...last }, before, last)).toBe('last-month')
+    expect(selectedDateRange({ ...EMPTY_MONEY_FILTER, ...before }, after, last)).toBe('all')
+    expect(followDateRange({ ...EMPTY_MONEY_FILTER, ...before }, after, last)).toBeNull()
   })
 })

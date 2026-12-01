@@ -1,10 +1,10 @@
 'use client'
 
-import { useId, useMemo } from 'react'
+import { useEffect, useId, useMemo } from 'react'
 import { useCategories } from '@/hooks/use-categories'
 import { useMoneyEntries } from '@/hooks/use-money-entries'
 import type { MoneyEntryRow } from '@/lib/dexie'
-import type { MoneyFilter, MoneySort } from '@/lib/money-filter-sort'
+import { followDateRange, selectedDateRange, type DateRangeOption, type MoneyFilter, type MoneySort } from '@/lib/money-filter-sort'
 import { periodBoundsIso } from '@/lib/money-period'
 import { useMoneyMonths } from '@/hooks/use-money-months'
 import { FIELD_NATIVE_SELECT } from '@/components/shared/sort-control'
@@ -56,22 +56,23 @@ export function MoneyControls({ userId, filter, sort, onFilter, onSort }: Props)
     }
   }, [months])
 
-  const handleDateRangeChange = (range: 'this-month' | 'last-month' | 'all') => {
+  const handleDateRangeChange = (range: DateRangeOption) => {
     if (range === 'this-month') {
-      onFilter({ ...filter, from: currentMonthBounds.from, to: currentMonthBounds.to })
+      onFilter({ ...filter, from: currentMonthBounds.from, to: currentMonthBounds.to, range })
     } else if (range === 'last-month') {
-      onFilter({ ...filter, from: previousMonthBounds.from, to: previousMonthBounds.to })
+      onFilter({ ...filter, from: previousMonthBounds.from, to: previousMonthBounds.to, range })
     } else {
-      onFilter({ ...filter, from: null, to: null })
+      onFilter({ ...filter, from: null, to: null, range: null })
     }
   }
 
-  const currentDateRange =
-    filter.from === currentMonthBounds.from && filter.to === currentMonthBounds.to
-      ? 'this-month'
-      : filter.from === previousMonthBounds.from && filter.to === previousMonthBounds.to
-        ? 'last-month'
-        : 'all'
+  // A chosen month follows its bounds when they move, instead of keeping the old dates.
+  useEffect(() => {
+    const next = followDateRange(filter, currentMonthBounds, previousMonthBounds)
+    if (next) onFilter(next)
+  }, [filter, currentMonthBounds, previousMonthBounds, onFilter])
+
+  const currentDateRange = selectedDateRange(filter, currentMonthBounds, previousMonthBounds)
 
   const uid = useId()
   const field = (key: string, label: string, control: (id: string) => React.ReactNode) => {
@@ -111,7 +112,7 @@ export function MoneyControls({ userId, filter, sort, onFilter, onSort }: Props)
       ))}
 
       {field('when', 'When', id => (
-        <NativeSelect id={id} value={currentDateRange} onChange={e => handleDateRangeChange(e.target.value as 'this-month' | 'last-month' | 'all')} className={FIELD_NATIVE_SELECT}>
+        <NativeSelect id={id} value={currentDateRange} onChange={e => handleDateRangeChange(e.target.value as DateRangeOption)} className={FIELD_NATIVE_SELECT}>
           <NativeSelectOption value="all">All time</NativeSelectOption>
           <NativeSelectOption value="this-month">This month</NativeSelectOption>
           <NativeSelectOption value="last-month">Last month</NativeSelectOption>

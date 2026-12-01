@@ -7,7 +7,7 @@ import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { withYourShare } from '@/lib/shares'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
 import { useMoneyMonths } from '@/hooks/use-money-months'
-import { paydayPeriodFor, periodBoundsIso } from '@/lib/money-period'
+import { paydayPeriodFor, periodBoundsIso, periodKeyer } from '@/lib/money-period'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { useCategories } from '@/hooks/use-categories'
 import { useAllCategories } from '@/hooks/use-all-categories'
@@ -39,8 +39,9 @@ export function QueryAnswerCard({ userId, plan, onDismiss, onResult }: Props) {
   const months = useMoneyMonths(userId)
   // The model names "this month" / "last month" as calendar months; with payday months on,
   // they mean the payday month of that name, and "the month before" is the payday month before.
+  // "So far" ranges end at the time the plan was made, so they are matched against the clock.
   const range = useMemo(() => {
-    const mapped = paydayPeriodFor(plan.period, months.cal, months.tz)
+    const mapped = paydayPeriodFor(plan.period, months.cal, months.tz, new Date().getTime())
     if (!mapped) return { from: plan.period.from, to: plan.period.to, prevFrom: deltaFetchRange('delta', plan.period).from }
     const prev = periodBoundsIso(months.cal, months.cal.shift(mapped.key, -1), months.tz)
     return { from: mapped.from, to: mapped.to, prevFrom: prev.from }
@@ -154,6 +155,8 @@ export function QueryAnswerCard({ userId, plan, onDismiss, onResult }: Props) {
         direction: plan.direction,
       },
       toPrimary,
+      // Month buckets follow the owner's money months, in their time zone.
+      { keyOf: periodKeyer(months.cal, months.tz), shift: months.cal.shift },
     )
 
     return {
@@ -162,7 +165,7 @@ export function QueryAnswerCard({ userId, plan, onDismiss, onResult }: Props) {
       delta: { current: currentDelta, previous: previousDelta, deltaPct },
       series,
     }
-  }, [filteredEntries, previousEntries, plan, range, toPrimary, categoryNameOf])
+  }, [filteredEntries, previousEntries, plan, range, toPrimary, categoryNameOf, months])
 
   // Emit spoken answer input once per plan/result
   useEffect(() => {

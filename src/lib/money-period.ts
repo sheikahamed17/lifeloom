@@ -173,16 +173,24 @@ export function lastPeriods(cal: PeriodCalendar, currentKey: string, count: numb
   return out
 }
 
+/** How close to "now" the end of a range must be to read as "so far". */
+export const SO_FAR_SLACK_MS = 15 * 60_000
+
 /**
  * When a model names "this month" or "last month" it sends calendar-month bounds (the 1st,
  * at UTC or local midnight, up to the next 1st). In payday mode those become the payday
- * month of the same name (with its key, so a caller can step to the month before); any
- * other range comes back null and is used as given.
+ * month of the same name (with its key, so a caller can step to the month before).
+ *
+ * "This month so far" comes as the 1st up to now. Given `nowMs`, a range that starts on a
+ * calendar 1st and ends within SO_FAR_SLACK_MS of now, inside that month, becomes the payday
+ * month of the same name up to now (or to its end, if it has already ended). Any other range
+ * comes back null and is used as given.
  */
 export function paydayPeriodFor(
   period: { from: string; to: string },
   cal: PeriodCalendar,
   tz: string,
+  nowMs?: number,
 ): { key: string; from: string; to: string } | null {
   if (cal.mode !== 'payday') return null
   const fromMs = new Date(period.from).getTime()
@@ -194,7 +202,13 @@ export function paydayPeriodFor(
     const key = day.slice(0, 7)
     for (const zone of ['UTC', tz]) {
       const b = periodBoundsIso(calendar, key, zone)
-      if (new Date(b.from).getTime() === fromMs && new Date(b.to).getTime() === toMs) return { key, ...periodBoundsIso(cal, key, tz) }
+      if (new Date(b.from).getTime() !== fromMs) continue
+      const endMs = new Date(b.to).getTime()
+      if (endMs === toMs) return { key, ...periodBoundsIso(cal, key, tz) }
+      if (nowMs !== undefined && toMs < endMs && Math.abs(toMs - nowMs) <= SO_FAR_SLACK_MS) {
+        const p = periodBoundsIso(cal, key, tz)
+        return { key, from: p.from, to: new Date(Math.min(toMs, new Date(p.to).getTime())).toISOString() }
+      }
     }
   }
   return null

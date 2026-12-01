@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const TEST_SECRET = 'test-cron-secret-1234567890abcdefghij'
 type Row = Record<string, unknown>
@@ -156,5 +156,35 @@ describe('/api/cron/budgets', () => {
     expect(res.status).toBe(200)
     expect(((await res.json()) as { alerts_created: number }).alerts_created).toBe(2)
     err.mockRestore()
+  })
+
+  describe('payday months', () => {
+    // 2 Dec 2026 in India. Payday for December is Mon 30 Nov (last working day of November).
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-02T06:00:00Z')) })
+    afterEach(() => { vi.useRealTimers() })
+    const spendOn = (iso: string) => { state.money = [{ ...state.money[0], occurred_at: iso }] }
+    const run = async () => ((await (await POST(req())).json()) as { alerts_created: number }).alerts_created
+
+    it('counts spending from payday (30 Nov) in December’s budget', async () => {
+      spendOn('2026-11-30T06:00:00Z')
+      state.prefs = [{ user_id: 'u1', primary_currency: 'INR', tz: 'Asia/Kolkata', payday_month: 1 }]
+      expect(await run()).toBe(2)
+      expect(inserted.map(n => n.id)).toContain('budget-u1-cat-1-2026-12-80')
+    })
+
+    it('leaves 30 Nov in November with calendar months', async () => {
+      spendOn('2026-11-30T06:00:00Z')
+      state.prefs = [{ user_id: 'u1', primary_currency: 'INR', tz: 'Asia/Kolkata', payday_month: 0 }]
+      expect(await run()).toBe(0)
+    })
+
+    it('starts December on a salary logged early (27 Nov), not before it', async () => {
+      state.prefs = [{ user_id: 'u1', primary_currency: 'INR', tz: 'Asia/Kolkata', payday_month: 1 }]
+      state.categories.push({ id: 'cat-sal', user_id: 'u1', name: 'Salary', kind: 'income' })
+      spendOn('2026-11-28T06:00:00Z')
+      expect(await run()).toBe(0)
+      state.money.push({ id: 'm-sal', user_id: 'u1', category_id: 'cat-sal', amount: 5000000, currency: 'INR', direction: 'in', occurred_at: '2026-11-27T05:00:00Z', deleted_at: null, settles_person_id: null })
+      expect(await run()).toBe(2)
+    })
   })
 })

@@ -5,6 +5,7 @@ import {
   AssistantPlanSchema, isAssistantPlan, toAssistantPlan, runPlan, matchesWord, PLAN_MAX_CHANGES,
   type AssistantPlan, type PlanContext,
 } from '@/lib/assistant-plan'
+import { makePeriodCalendar } from '@/lib/money-period'
 
 const NOW = '2026-11-23T06:00:00.000Z'
 const THIS_MONTH = { from: '2026-10-31T18:30:00.000Z', to: '2026-11-30T18:30:00.000Z', label: 'this month' }
@@ -552,5 +553,23 @@ describe('runPlan — stage 3: people, tasks and notes', () => {
       { id: 's2', op: 'paid_for', entries: '$s1', person: 'Arun' },
     ]), c3({ entries: many }))
     expect(run.problems[0]).toMatch(/^That would make 201 changes/)
+  })
+})
+
+describe('runPlan — payday months', () => {
+  // November as a payday month runs from Fri 30 Oct (last working day of October) to 29 Nov.
+  const lateOct = row({ id: 'e-late-oct', amount: 10000, merchant: 'BIGBASKET', occurred_at: '2026-10-30T10:00:00.000Z', category_id: 'c-food' })
+  const months = makePeriodCalendar('payday')
+
+  it('reads a calendar "this month" from the model as the payday month', () => {
+    const find = plan([{ id: 's1', op: 'find_money', where: { text_any: ['bigbasket'], period: THIS_MONTH } }])
+    expect(runPlan(find, ctx({ entries: [lateOct] })).reply).not.toContain('₹100')
+    expect(runPlan(find, ctx({ entries: [lateOct], months })).reply).toBe('1 entry, ₹100')
+  })
+
+  it('counts budgets over the payday month', () => {
+    const status = plan([{ id: 's1', op: 'budget_status', category: 'Food' }])
+    expect(runPlan(status, ctx({ entries: [lateOct] })).reply).toBe('Food: ₹0 of ₹1,000 this month, ₹1,000 left')
+    expect(runPlan(status, ctx({ entries: [lateOct], months })).reply).toBe('Food: ₹100 of ₹1,000 this month, ₹900 left')
   })
 })

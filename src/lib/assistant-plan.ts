@@ -4,6 +4,7 @@ import { isRepayment, owedByPerson, owesAndHolds, recordedTwin, withYourShare, t
 import { formatDay } from '@/lib/format'
 import { reviewQueue } from '@/lib/review-queue'
 import { yearMonthInTz } from '@/lib/budget-exec'
+import { paydayPeriodFor, periodKeyer, type PeriodCalendar } from '@/lib/money-period'
 import { formatMinor } from '@/lib/currency'
 
 /**
@@ -124,6 +125,8 @@ export type PlanContext = {
   people?: PlanPerson[]
   /** Ids for records a plan creates (shares, tasks, notes). Defaults to crypto.randomUUID. */
   newId?: () => string
+  /** The owner's money months (src/lib/money-period.ts); calendar months in `tz` when absent. */
+  months?: PeriodCalendar
 }
 
 export type PlanChange = {
@@ -233,8 +236,10 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
   function find(where: z.infer<typeof PlanWhereSchema>): string[] {
     let list = [...working.values()].filter(e => !isRepayment(e) && e.direction === where.direction)
     if (where.period) {
-      const from = time(where.period.from)
-      const to = time(where.period.to)
+      // "This month" from the model is a calendar month; in payday mode it means the payday month.
+      const period = (ctx.months && paydayPeriodFor(where.period, ctx.months, ctx.tz)) ?? where.period
+      const from = time(period.from)
+      const to = time(period.to)
       list = list.filter(e => time(e.occurred_at) >= from && time(e.occurred_at) < to)
     }
     if (where.category) {
@@ -342,11 +347,12 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
       case 'budget_status': {
         const cat = pickCategory(step.category, 'spend')
         if (!cat) { problems.add(`There’s no spending category called “${step.category}”.`); break }
-        const month = yearMonthInTz(ctx.nowIso, ctx.tz)
+        const periodOf = ctx.months ? periodKeyer(ctx.months, ctx.tz) : (iso: string) => yearMonthInTz(iso, ctx.tz)
+        const month = periodOf(ctx.nowIso)
         // Spending counts every copy of the name, the way breakdowns merge same-name buckets.
         const sameName = new Set(ctx.categories.filter(c => c.kind === 'spend' && norm(c.name) === norm(cat.name)).map(c => c.id))
         const thisMonth = [...working.values()].filter(e =>
-          !isRepayment(e) && e.direction === 'out' && !!e.category_id && sameName.has(e.category_id) && yearMonthInTz(e.occurred_at, ctx.tz) === month)
+          !isRepayment(e) && e.direction === 'out' && !!e.category_id && sameName.has(e.category_id) && periodOf(e.occurred_at) === month)
         const spent = spendTotal(thisMonth)
         const budget = ctx.budgets.find(b => !b.deleted_at && b.category_id === cat.id)
         const summary = budget

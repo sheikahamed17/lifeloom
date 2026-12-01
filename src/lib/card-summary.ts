@@ -26,16 +26,18 @@ export function cardSummary(
   tz: string,
   toAcct: (e: MoneyEntryRow) => number,
   paymentsCap = 5,
+  /** Month key of an instant; defaults to its calendar month in `tz`. Pass the money-month keyer for payday months. */
+  periodOf: (iso: string) => string = iso => yearMonthInTz(iso, tz),
 ): CardSummary {
   const owed = accountBalance(account, entries, transfers, toAcct)
 
-  const monthKey = yearMonthInTz(nowIso, tz)
+  const monthKey = periodOf(nowIso)
   let monthSpend = 0
   for (const e of entries) {
     if (e.deleted_at) continue
     if (e.account_id !== account.id) continue
     if (e.direction !== 'out') continue
-    if (yearMonthInTz(e.occurred_at, tz) !== monthKey) continue
+    if (periodOf(e.occurred_at) !== monthKey) continue
     monthSpend += toAcct(e)
   }
 

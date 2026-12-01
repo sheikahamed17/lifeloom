@@ -3,11 +3,12 @@
 import { useMemo } from 'react'
 import { SummaryPanel, PanelStat } from '@/components/shared/summary-panel'
 import { DayStrip } from '@/components/money/day-strip'
-import { daysInMonth, makeDayKeyer } from '@/components/money/month-days'
+import { shiftDayKey } from '@/components/money/month-days'
 import { useMoneyEntries } from '@/hooks/use-money-entries'
 import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { useBudgets } from '@/hooks/use-budgets'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
+import { useMoneyMonths } from '@/hooks/use-money-months'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { withYourShare } from '@/lib/shares'
 import { computeBudgetProgress } from '@/lib/budget-exec'
@@ -17,10 +18,16 @@ import { formatLocalDate } from '@/lib/format'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
 import type { MoneyEntryRow } from '@/lib/dexie'
 
+/** Whole days from local day `a` to local day `b`. */
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
+}
+
 /**
  * The one green panel on Money home: this month's spend (your share of shared entries),
  * a bar per day, and the supporting figures the data can back: what is left of the
- * budgets, where the month lands at this pace, and what came in.
+ * budgets, where the month lands at this pace, and what came in. "This month" is the
+ * owner's money month: the calendar month, or payday to payday (src/lib/money-period.ts).
  */
 export function MonthPanel({ userId }: { userId: string }) {
   const { prefs } = useUserPrefs()
@@ -30,44 +37,47 @@ export function MonthPanel({ userId }: { userId: string }) {
   const allRaw = useMoneyEntries(userId)
   const all = useMemo(() => withYourShare(allRaw, shares), [allRaw, shares])
   const budgets = useBudgets(userId)
+  const months = useMoneyMonths(userId)
 
   // The clock is read once per mount, inside useMemo (react-hooks/purity).
-  const todayKey = useMemo(() => makeDayKeyer(prefs.tz)(new Date().toISOString()), [prefs.tz])
+  const todayKey = useMemo(() => months.dayKey(new Date().toISOString()), [months])
 
   const toPrimary = useMemo(() => (e: MoneyEntryRow): number =>
     e.currency === primary ? e.amount : convertViaRates(e.amount, e.currency, primary, e.occurred_at, rates, prefs.fx_overrides ?? {})?.amount ?? 0,
   [primary, rates, prefs.fx_overrides])
 
   const month = useMemo(() => {
-    const dayKey = makeDayKeyer(prefs.tz)
-    const [year, monthNo, today] = todayKey.split('-').map(Number)
-    const monthKey = todayKey.slice(0, 7)
-    const days: number[] = new Array(daysInMonth(year, monthNo)).fill(0)
+    const monthKey = months.cal.keyOfDay(todayKey)
+    const { from, to } = months.cal.daysOf(monthKey)
+    const days: number[] = new Array(daysBetween(from, to)).fill(0)
+    const today = daysBetween(from, todayKey) + 1
     let spent = 0
     let income = 0
     for (const e of all) {
-      const key = dayKey(e.occurred_at)
-      if (!key.startsWith(monthKey)) continue
+      const key = months.dayKey(e.occurred_at)
+      if (!key || key < from || key >= to) continue
       const amount = toPrimary(e)
       if (e.direction === 'in') { income += amount; continue }
       spent += amount
-      days[Number(key.slice(8)) - 1] += amount
+      days[daysBetween(from, key)] += amount
     }
-    return { monthKey, today, days, spent, income }
-  }, [all, todayKey, prefs.tz, toPrimary])
+    const labels = days.map((_, i) => formatLocalDate(shiftDayKey(from, i), 'UTC', { day: 'numeric', month: 'short' }))
+    return { monthKey, from, today, days, labels, spent, income }
+  }, [all, todayKey, months, toPrimary])
 
   const budget = useMemo(() => {
-    const progress = computeBudgetProgress(all, budgets, month.monthKey, prefs.tz, toPrimary)
+    const progress = computeBudgetProgress(all, budgets, month.monthKey, prefs.tz, toPrimary, months.periodOf)
     return {
       count: progress.length,
       limit: progress.reduce((n, p) => n + p.limit, 0),
       spent: progress.reduce((n, p) => n + p.spent, 0),
     }
-  }, [all, budgets, month.monthKey, prefs.tz, toPrimary])
+  }, [all, budgets, month.monthKey, prefs.tz, toPrimary, months.periodOf])
 
   const fmt = (minor: number) => formatMinor(minor, primary, 0)
-  const monthLong = formatLocalDate(todayKey, 'UTC', { month: 'long' })
-  const monthShort = formatLocalDate(todayKey, 'UTC', { month: 'short' })
+  // Named after the month it mostly covers; a payday month also says where it began.
+  const monthLong = formatLocalDate(`${month.monthKey}-15`, 'UTC', { month: 'long' })
+  const started = month.from.endsWith('-01') ? '' : ` from ${month.labels[0]}`
   const total = month.days.length
   const left = budget.limit - budget.spent
   const net = month.income - month.spent
@@ -88,12 +98,12 @@ export function MonthPanel({ userId }: { userId: string }) {
 
   return (
     <SummaryPanel
-      eyebrow={`${monthLong}, day ${month.today} of ${total}`}
+      eyebrow={`${monthLong}${started}, day ${month.today} of ${total}`}
       value={fmt(month.spent)}
       unit="spent"
       stats={stats.length > 0 ? stats : undefined}
     >
-      <DayStrip days={month.days} today={month.today} monthShort={monthShort} format={fmt} />
+      <DayStrip days={month.days} today={month.today} labels={month.labels} format={fmt} />
     </SummaryPanel>
   )
 }

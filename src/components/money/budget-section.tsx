@@ -11,6 +11,7 @@ import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { withYourShare } from '@/lib/shares'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
+import { useMoneyMonths } from '@/hooks/use-money-months'
 import { convertViaRates } from '@/lib/fx'
 import { currencySymbol } from '@/lib/currency'
 import { EMPTY_NOTE, HEAD_LINK, SectionHeading } from '@/components/money/section-heading'
@@ -22,7 +23,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
-import { computeBudgetProgress, yearMonthInTz } from '@/lib/budget-exec'
+import { computeBudgetProgress } from '@/lib/budget-exec'
 import type { MoneyEntryRow } from '@/lib/dexie'
 import { useUndo } from '@/components/providers/undo-provider'
 
@@ -80,7 +81,8 @@ export function BudgetSection({ userId }: Props) {
   const [newAmount, setNewAmount] = useState('')
 
   const primary = prefs.primary_currency
-  const monthKey = useMemo(() => yearMonthInTz(new Date().toISOString(), prefs.tz), [prefs.tz])
+  const months = useMoneyMonths(userId)
+  const monthKey = useMemo(() => months.periodOf(new Date().toISOString()), [months])
 
   const toPrimary = useMemo(() => (e: MoneyEntryRow): number => {
     if (e.currency === primary) return e.amount
@@ -89,8 +91,8 @@ export function BudgetSection({ userId }: Props) {
   }, [primary, rates, prefs.fx_overrides])
 
   const progress = useMemo(
-    () => computeBudgetProgress(entries, budgets, monthKey, prefs.tz, toPrimary),
-    [entries, budgets, monthKey, prefs.tz, toPrimary],
+    () => computeBudgetProgress(entries, budgets, monthKey, prefs.tz, toPrimary, months.periodOf),
+    [entries, budgets, monthKey, prefs.tz, toPrimary, months.periodOf],
   )
   const catById = useMemo(() => new Map(spendCats.map(c => [c.id, c])), [spendCats])
   const unbudgeted = spendCats.filter(c => !budgets.some(b => b.category_id === c.id))

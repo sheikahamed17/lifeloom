@@ -6,6 +6,8 @@ import { useMoneyEntries } from '@/hooks/use-money-entries'
 import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { withYourShare } from '@/lib/shares'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
+import { useMoneyMonths } from '@/hooks/use-money-months'
+import { paydayPeriodFor, periodBoundsIso } from '@/lib/money-period'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { useCategories } from '@/hooks/use-categories'
 import { useAllCategories } from '@/hooks/use-all-categories'
@@ -34,9 +36,19 @@ const AUTO_DISMISS_MS = 30_000
 
 export function QueryAnswerCard({ userId, plan, onDismiss, onResult }: Props) {
   const { prefs } = useUserPrefs()
-  const fetchRange = useMemo(() => {
-    return deltaFetchRange(plan.mode, plan.period)
-  }, [plan.mode, plan.period])
+  const months = useMoneyMonths(userId)
+  // The model names "this month" / "last month" as calendar months; with payday months on,
+  // they mean the payday month of that name, and "the month before" is the payday month before.
+  const range = useMemo(() => {
+    const mapped = paydayPeriodFor(plan.period, months.cal, months.tz)
+    if (!mapped) return { from: plan.period.from, to: plan.period.to, prevFrom: deltaFetchRange('delta', plan.period).from }
+    const prev = periodBoundsIso(months.cal, months.cal.shift(mapped.key, -1), months.tz)
+    return { from: mapped.from, to: mapped.to, prevFrom: prev.from }
+  }, [plan.period, months])
+  const fetchRange = useMemo(
+    () => ({ from: plan.mode === 'delta' ? range.prevFrom : range.from, to: range.to }),
+    [plan.mode, range],
+  )
   const entriesRaw = useMoneyEntries(userId, fetchRange)
   const shares = useExpenseShares(userId)
   // Answers are about YOUR spend: a shared entry counts your share only.
@@ -84,30 +96,25 @@ export function QueryAnswerCard({ userId, plan, onDismiss, onResult }: Props) {
   // Filter entries by direction, category, and current-period date bounds
   const filteredEntries = useMemo(() => {
     return entries.filter(e => {
-      if (e.occurred_at < plan.period.from || e.occurred_at >= plan.period.to) return false
+      if (e.occurred_at < range.from || e.occurred_at >= range.to) return false
       if (e.direction !== plan.direction) return false
       if (targetCategoryId && e.category_id !== targetCategoryId) return false
       return true
     })
-  }, [entries, plan.period, plan.direction, targetCategoryId])
+  }, [entries, range, plan.direction, targetCategoryId])
 
   // Get previous period entries for delta mode
   const previousEntries = useMemo(() => {
-    // Calculate period length
-    const periodFrom = new Date(plan.period.from)
-    const periodTo = new Date(plan.period.to)
-    const periodLengthMs = periodTo.getTime() - periodFrom.getTime()
-
-    // Calculate previous period
-    const prevFrom = new Date(periodFrom.getTime() - periodLengthMs)
-    const prevTo = periodFrom
+    // The period just before: the same length, or the money month before
+    const prevFrom = new Date(range.prevFrom)
+    const prevTo = new Date(range.from)
 
     return entries.filter(e => {
       const entryDate = new Date(e.occurred_at)
       return entryDate >= prevFrom && entryDate < prevTo && e.direction === plan.direction &&
         (!targetCategoryId || e.category_id === targetCategoryId)
     })
-  }, [entries, plan.period, plan.direction, targetCategoryId])
+  }, [entries, range, plan.direction, targetCategoryId])
 
   // Compute all mode data upfront using exec fns
   const modeData = useMemo(() => {
@@ -141,8 +148,8 @@ export function QueryAnswerCard({ userId, plan, onDismiss, onResult }: Props) {
     const series = computeMoneySeries(
       filteredEntries,
       {
-        from: plan.period.from,
-        to: plan.period.to,
+        from: range.from,
+        to: range.to,
         bucket: plan.bucket ?? 'day',
         direction: plan.direction,
       },
@@ -155,7 +162,7 @@ export function QueryAnswerCard({ userId, plan, onDismiss, onResult }: Props) {
       delta: { current: currentDelta, previous: previousDelta, deltaPct },
       series,
     }
-  }, [filteredEntries, previousEntries, plan, toPrimary, categoryNameOf])
+  }, [filteredEntries, previousEntries, plan, range, toPrimary, categoryNameOf])
 
   // Emit spoken answer input once per plan/result
   useEffect(() => {

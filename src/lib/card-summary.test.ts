@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { cardSummary } from './card-summary'
 import type { AccountLike } from '@/lib/accounts'
 import type { MoneyEntryRow } from '@/lib/dexie'
+import { makePeriodCalendar, periodKeyer } from '@/lib/money-period'
 
 const card: AccountLike = { id: 'card1', name: 'Tata Neu', type: 'liability', opening_balance: 0, currency: 'INR', icon: null }
 const NOW = '2026-09-15T12:00:00Z'
@@ -55,5 +56,14 @@ describe('cardSummary', () => {
     }))
     const s = cardSummary(card, [], transfers, NOW, TZ, identity, 3)
     expect(s.recentPayments.map(p => p.id)).toEqual(['t6', 't5', 't4']) // desc, capped at 3
+  })
+})
+
+describe('cardSummary — payday months', () => {
+  it('counts card spend from the payday (Mon 31 Aug) in September', () => {
+    const entries = [money({ id: 'p', amount: 400, account_id: 'card1', occurred_at: '2026-08-31T06:00:00Z' })]
+    expect(cardSummary(card, entries, [], NOW, TZ, identity).monthSpend).toBe(0)
+    const periodOf = periodKeyer(makePeriodCalendar('payday'), TZ)
+    expect(cardSummary(card, entries, [], NOW, TZ, identity, 5, periodOf).monthSpend).toBe(400)
   })
 })

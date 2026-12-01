@@ -19,9 +19,10 @@ import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { useAllPeople } from '@/hooks/use-all-people'
 import { useBudgets } from '@/hooks/use-budgets'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
+import { useMoneyMonths } from '@/hooks/use-money-months'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { withYourShare, owedByPerson, owedTotal } from '@/lib/shares'
-import { computeBudgetProgress, yearMonthInTz } from '@/lib/budget-exec'
+import { computeBudgetProgress } from '@/lib/budget-exec'
 import { convertViaRates } from '@/lib/fx'
 import { formatMinor } from '@/lib/currency'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
@@ -81,11 +82,12 @@ export function MonthSummary({ userId, onSelectCategory }: { userId: string; onS
     e.currency === primary ? e.amount : convertViaRates(e.amount, e.currency, primary, e.occurred_at, rates, prefs.fx_overrides ?? {})?.amount ?? 0,
   [primary, rates, prefs.fx_overrides])
 
-  const monthKey = useMemo(() => yearMonthInTz(new Date().toISOString(), prefs.tz), [prefs.tz])
+  const months = useMoneyMonths(userId)
+  const monthKey = useMemo(() => months.periodOf(new Date().toISOString()), [months])
   const budgetState = useMemo(() => {
-    const p = computeBudgetProgress(all, budgets, monthKey, prefs.tz, toPrimary)
+    const p = computeBudgetProgress(all, budgets, monthKey, prefs.tz, toPrimary, months.periodOf)
     return { total: p.length, onTrack: p.filter(b => b.state !== 'over').length }
-  }, [all, budgets, monthKey, prefs.tz, toPrimary])
+  }, [all, budgets, monthKey, prefs.tz, toPrimary, months.periodOf])
   const owed = useMemo(() => {
     const rows = owedByPerson(allRaw, shares, people)
     return owedTotal(rows, (amount, currency) =>

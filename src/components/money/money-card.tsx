@@ -11,6 +11,8 @@ import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { withYourShare } from '@/lib/shares'
 import { useAllCategories } from '@/hooks/use-all-categories'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
+import { useMoneyMonths } from '@/hooks/use-money-months'
+import { periodBoundsIso } from '@/lib/money-period'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { convertViaRates } from '@/lib/fx'
 import { weeklySpendBars } from '@/lib/weekly-spend'
@@ -27,8 +29,20 @@ type PeriodKind = 'week' | 'month'
 export function MoneyCard({ userId, onSelectCategory }: Props) {
   const headingId = useId()
   const [period, setPeriod] = useState<PeriodKind>('month')
-  const range = useMemo(() => currentPeriodRange(period), [period])
-  const prevRange = useMemo(() => previousPeriodRange(period, range), [period, range])
+  // Month = the owner's money month (calendar, or payday to payday), so this breakdown
+  // matches the panel above it; week = Monday to Monday.
+  const months = useMoneyMonths(userId)
+  const { range, prevRange } = useMemo(() => {
+    if (period === 'month') {
+      const key = months.periodOf(new Date().toISOString())
+      return {
+        range: periodBoundsIso(months.cal, key, months.tz),
+        prevRange: periodBoundsIso(months.cal, months.cal.shift(key, -1), months.tz),
+      }
+    }
+    const week = currentWeekRange()
+    return { range: week, prevRange: previousWeekRange(week) }
+  }, [period, months])
 
   // Spend view: a shared entry counts only YOUR share (amount − what others owe you).
   const shares = useExpenseShares(userId)
@@ -216,26 +230,17 @@ function WeeklyBars({ values, symbol, jpy }: { values: number[]; symbol: string;
   )
 }
 
-export function currentPeriodRange(period: PeriodKind): { from: string; to: string } {
+function currentWeekRange(): { from: string; to: string } {
   const now = new Date()
-  if (period === 'month') {
-    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
-    const to   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString()
-    return { from, to }
-  }
-  // week: Mon → next Mon, UTC
+  // Mon → next Mon, UTC
   const day = now.getUTCDay() || 7   // 1..7, Sun=7
   const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - (day - 1)))
   const nextMonday = new Date(monday); nextMonday.setUTCDate(nextMonday.getUTCDate() + 7)
   return { from: monday.toISOString(), to: nextMonday.toISOString() }
 }
 
-function previousPeriodRange(period: PeriodKind, current: { from: string; to: string }): { from: string; to: string } {
+function previousWeekRange(current: { from: string; to: string }): { from: string; to: string } {
   const fromCur = new Date(current.from)
-  if (period === 'month') {
-    const from = new Date(Date.UTC(fromCur.getUTCFullYear(), fromCur.getUTCMonth() - 1, 1)).toISOString()
-    return { from, to: current.from }
-  }
   const toCur = new Date(current.to)
   toCur.setUTCDate(toCur.getUTCDate() - 7)
   const fromPrev = new Date(fromCur); fromPrev.setUTCDate(fromPrev.getUTCDate() - 7)

@@ -2,6 +2,7 @@ export const MONEY_FIELDS = [
   'amount', 'currency', 'direction', 'category_id', 'description',
   'occurred_at', 'source', 'receipt_key', 'raw_input', 'recurring_rule_id',
   'merchant', 'tags', 'account_id', 'split_group_id', 'settles_person_id',
+  'pays_account_id',   // a card bill payment: the card it paid
 ] as const
 
 export const RECURRING_FIELDS = [

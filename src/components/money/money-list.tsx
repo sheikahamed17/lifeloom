@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ChevronDown, Pencil, Repeat, Split, Trash2 } from 'lucide-react'
+import { ChevronDown, CreditCard, Pencil, Repeat, Split, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { SwipeRow } from '@/components/shared/swipe-row'
@@ -13,6 +13,7 @@ import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import { useMoneyEntries } from '@/hooks/use-money-entries'
 import { useAllCategories } from '@/hooks/use-all-categories'
 import { useAllAccounts } from '@/hooks/use-all-accounts'
+import { useMarkCardPayment } from '@/hooks/use-money-row-actions'
 import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { useAllPeople } from '@/hooks/use-all-people'
 import { sharesByEntry, yourShare } from '@/lib/shares'
@@ -63,6 +64,8 @@ export function MoneyList({ userId, onEdit, filter, sort }: Props) {
   const [expandedFx, setExpandedFx] = useState<string | null>(null)
 
   const accountById = useMemo(() => new Map(allAccounts.map(a => [a.id, a])), [allAccounts])
+  const markCardPayment = useMarkCardPayment(userId)
+  const cards = useMemo(() => allAccounts.filter(a => !a.is_archived && a.type === 'liability'), [allAccounts])
 
   // Display names span ALL categories (archived/tombstoned too), never "Uncategorized" for a live id.
   const resolve = useMemo(
@@ -206,11 +209,16 @@ export function MoneyList({ userId, onEdit, filter, sort }: Props) {
     const mine = sharesFor.get(e.id)
     const shared = !!mine && mine.length > 0 && e.direction === 'out'
     const title = e.description || e.merchant || cat?.name || 'Uncategorized'
+    const paidCard = e.pays_account_id ? accountById.get(e.pays_account_id) : undefined
     // "Food, HDFC card": category, then the merchant when the title is something else, then the account.
+    // A card bill payment says which card it paid instead of a category: it isn't spending.
     const facts = [
-      cat ? (cat.name !== title ? cat.name : null) : (title !== 'Uncategorized' && !e.settles_person_id ? 'Uncategorized' : null),
+      e.pays_account_id ? null
+        : cat ? (cat.name !== title ? cat.name : null) : (title !== 'Uncategorized' && !e.settles_person_id ? 'Uncategorized' : null),
       e.merchant && e.merchant !== title ? e.merchant : null,
-      acc ? acc.name : e.account_id ? 'Unknown account' : null,
+      e.pays_account_id
+        ? `Paid ${paidCard?.name ?? 'a card'}${acc ? ` from ${acc.name}` : ''}`
+        : acc ? acc.name : e.account_id ? 'Unknown account' : null,
     ].filter(Boolean).join(', ')
     const foreign = e.currency !== prefs.primary_currency
     const repaidBy = e.settles_person_id ?? null
@@ -294,6 +302,10 @@ export function MoneyList({ userId, onEdit, filter, sort }: Props) {
               items={[
                 ...(onEdit ? [{ label: 'Edit', icon: Pencil, onSelect: () => onEdit(e) }] : []),
                 ...(e.recurring_rule_id ? [{ label: 'Edit recurring rule', icon: Repeat, onSelect: () => router.push('/settings/recurring') }] : []),
+                // A spend that paid a card bill: mark it (one item per card) or unmark it.
+                ...(e.pays_account_id ? [{ label: 'Not a card payment', icon: CreditCard, onSelect: () => void markCardPayment(e, null) }]
+                  : e.direction !== 'out' || e.settles_person_id || shared || acc?.type === 'liability' ? []
+                  : cards.filter(c => c.id !== e.account_id).map(c => ({ label: `Paid ${c.name} bill`, icon: CreditCard, onSelect: () => void markCardPayment(e, c) }))),
                 { label: 'Delete', icon: Trash2, destructive: true, onSelect: () => deleteEntry(e) },
               ]}
             />

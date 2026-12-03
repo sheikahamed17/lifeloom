@@ -41,6 +41,8 @@ type Pick = {
   repayment: RepaymentPick | null
   /** "Always file <merchant> under <category>": the rule is turned on with the category. */
   always?: boolean
+  /** Set → this spend paid that card's bill (not spending; lowers what the card owes). */
+  cardPayment?: AccountRow | null
 }
 
 /** Someone you hold money for, in one currency (they paid you before you spent it). */
@@ -63,7 +65,7 @@ type Holder = { personId: string; name: string; amount: number }
  */
 export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: string | null }) {
   const entries = useMoneyEntries(userId)
-  const { setCategory, fileUnder, alwaysFile, linkCard, paidFor, markRepayment, activeAccounts } = useMoneyRowActions(userId)
+  const { setCategory, fileUnder, alwaysFile, linkCard, paidFor, markRepayment, markCardPayment, activeAccounts } = useMoneyRowActions(userId)
   const items = useMemo(() => reviewQueue(entries, activeAccounts.length), [entries, activeAccounts.length])
   const shares = useExpenseShares(userId)
   const people = usePeople(userId)
@@ -137,7 +139,8 @@ export function ReviewQueue({ userId, focusId }: { userId: string; focusId?: str
       setOpen(next)
       if (next && rowIndexOf(next) >= SHOWN) setShowAll(true)
     }
-    if (pick.repayment) await markRepayment(item.entry, pick.repayment)
+    if (pick.cardPayment) await markCardPayment(item.entry, pick.cardPayment)
+    else if (pick.repayment) await markRepayment(item.entry, pick.repayment)
     else if (always && merchant) await alwaysFile([item.entry, ...alsoFiled.map(i => i.entry)], merchant, always.id, always.name)
     else if (pick.category) await setCategory(item.entry, pick.category.id, pick.category.name)
     if (pick.account && item.cardLast4) await linkCard(item.entry, item.cardLast4, pick.account)
@@ -309,18 +312,19 @@ function rowDomId(row: ReviewRow): string {
 const NEW_PERSON = '__new__'
 const NOT_REPAYMENT = '__income__'
 
-/** True when `pick` settles everything `item` was in the queue for (a repayment needs no category). */
+/** True when `pick` settles everything `item` was in the queue for (a repayment or card payment needs no category). */
 function resolves(item: ReviewItem, pick: Pick): boolean {
-  return (!item.needsCategory || !!pick.category || !!pick.repayment) && (!item.cardLast4 || !!pick.account)
+  return (!item.needsCategory || !!pick.category || !!pick.repayment || !!pick.cardPayment) && (!item.cardLast4 || !!pick.account)
 }
 
-type Problem = PaidForProblem | 'who' | 'payer'
+type Problem = PaidForProblem | 'who' | 'payer' | 'card'
 
 /** The one line under a person section saying why Save is waiting. */
 function problemHint(problem: Problem, spent: string): string {
   switch (problem) {
     case 'who': return 'Pick who will pay you back, or choose “Not for someone”.'
     case 'payer': return 'Pick who it’s from, or “No, it’s income”.'
+    case 'card': return 'Pick the card this paid.'
     case 'name': return 'Type their name.'
     case 'amount': return 'Type how much they’ll pay back.'
     case 'too-much': return `That’s more than the ${spent} you spent.`
@@ -386,7 +390,7 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
 
   // Which person section is open. Money in with a matching sender opens on the
   // question, so a likely repayment is always asked about, never skipped past.
-  const [section, setSection] = useState<null | 'paidFor' | 'from' | 'giveBack'>(
+  const [section, setSection] = useState<null | 'paidFor' | 'from' | 'giveBack' | 'cardPay'>(
     e.direction === 'in' && suggestedId ? 'from' : null,
   )
   // `who` is a person id, NEW_PERSON, NOT_REPAYMENT, or '' (not chosen yet).
@@ -395,6 +399,15 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
   const [owedText, setOwedText] = useState(() => amountInputText(e.amount, e.currency))
   const [remember, setRemember] = useState(true)
   const person = people.find(p => p.id === who)
+  // A card bill paid from a bank (or from no known account): offered on an unshared
+  // spend when there is a card to pick. Never the account the money left, whether
+  // it was known or is being picked above, and not on a spend made on a card.
+  const fromId = pick.account?.id ?? e.account_id
+  const fromIsCard = !!fromId && accounts.find(a => a.id === fromId)?.type === 'liability'
+  const cards = accounts.filter(a => a.type === 'liability' && a.id !== fromId)
+  const canPayCard = canPayFor && !fromIsCard && cards.length > 0
+  const [cardId, setCardId] = useState('')
+  const cardPayment = section === 'cardPay' ? cards.find(c => c.id === cardId) ?? null : null
   const chosenName = who === NEW_PERSON ? newName.trim() : person?.name ?? ''
 
   // "Paid for someone" (only while that section is open, and only on an entry
@@ -421,32 +434,34 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
     asking ? (!check ? 'who' : check.ok ? null : check.problem)
     : section === 'from' ? (!who ? 'payer' : who === NEW_PERSON && !newName.trim() ? 'name' : null)
     : section === 'giveBack' ? (!who ? 'payer' : null)
+    : section === 'cardPay' ? (!cardPayment ? 'card' : null)
     : null
   const isRepayment = !!repayment
   // "Always file <merchant> under <category>": offered for any merchant, but not
   // for a credit that may be someone paying you back (that is asked each time).
   const [always, setAlways] = useState(false)
-  const offerAlways = needsCategory && !isRepayment && !!pick.category && !!sender && merchantKey(sender) !== ''
+  const offerAlways = needsCategory && !isRepayment && section !== 'cardPay' && !!pick.category && !!sender && merchantKey(sender) !== ''
     && !(e.direction === 'in' && (suggestedId || section === 'from'))
-  const advances = (offerAlways && always ? hasNextBesidesOthers : hasNext) && resolves(item, { ...pick, paidFor, repayment })
-  const canSave = problem === null && (!!pick.category || !!pick.account || paidFor.length > 0 || isRepayment)
+  const advances = (offerAlways && always ? hasNextBesidesOthers : hasNext) && resolves(item, { ...pick, paidFor, repayment, cardPayment })
+  const canSave = problem === null && (!!pick.category || !!pick.account || paidFor.length > 0 || isRepayment || !!cardPayment)
 
   const ids = {
     paidForOpen: `paid-for-open-${e.id}`,
     fromOpen: `from-open-${e.id}`,
     giveBackOpen: `give-back-open-${e.id}`,
+    cardPayOpen: `card-pay-open-${e.id}`,
     legend: `person-legend-${e.id}`,
     hint: `person-hint-${e.id}`,
   }
   // Focus follows the control that replaced the one just pressed (it unmounts).
-  function openSection(next: 'paidFor' | 'from' | 'giveBack') {
-    setSection(next); setWho(''); setNewName(''); setRemember(true); setAlways(false)
+  function openSection(next: 'paidFor' | 'from' | 'giveBack' | 'cardPay') {
+    setSection(next); setWho(''); setNewName(''); setRemember(true); setAlways(false); setCardId(next === 'cardPay' && cards.length === 1 ? cards[0].id : '')
     if (next === 'paidFor' && people.length === 0) setWho(NEW_PERSON)
     requestAnimationFrame(() => document.getElementById(ids.legend)?.focus())
   }
   function closeSection() {
-    const back = section === 'paidFor' ? ids.paidForOpen : section === 'giveBack' ? ids.giveBackOpen : ids.fromOpen
-    setSection(null); setWho(''); setNewName(''); setOwedText(amountInputText(e.amount, e.currency))
+    const back = section === 'paidFor' ? ids.paidForOpen : section === 'giveBack' ? ids.giveBackOpen : section === 'cardPay' ? ids.cardPayOpen : ids.fromOpen
+    setSection(null); setWho(''); setCardId(''); setNewName(''); setOwedText(amountInputText(e.amount, e.currency))
     requestAnimationFrame(() => document.getElementById(back)?.focus())
   }
 
@@ -529,7 +544,7 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
         </FieldSet>
       )}
 
-      {needsCategory && !isRepayment && (
+      {needsCategory && !isRepayment && section !== 'cardPay' && (
         <FieldSet className="min-w-0 gap-0">
           <FieldLegend className={LEGEND}>{e.direction === 'out' ? 'What was it for?' : 'What was it from?'}</FieldLegend>
           <CategoryPicker
@@ -573,7 +588,7 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
         </FieldSet>
       )}
 
-      {section === null && (e.direction === 'in' || canPayFor || holders.length > 0) && (
+      {section === null && (e.direction === 'in' || canPayFor || holders.length > 0 || canPayCard) && (
         <div className="-mt-2 flex flex-col items-start">
           {e.direction === 'in' && (
             <Button id={ids.fromOpen} variant="link" onClick={() => openSection('from')} className="px-0">
@@ -590,7 +605,26 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
               I was giving back someone’s money
             </Button>
           )}
+          {canPayCard && (
+            <Button id={ids.cardPayOpen} variant="link" onClick={() => openSection('cardPay')} className="px-0">
+              Paying a card bill
+            </Button>
+          )}
         </div>
+      )}
+
+      {section === 'cardPay' && (
+        <FieldSet className="min-w-0 gap-0">
+          <FieldLegend id={ids.legend} tabIndex={-1} className={cn(LEGEND, 'outline-none')}>Which card did it pay?</FieldLegend>
+          <RadioGroup aria-label="The card this paid" aria-describedby={ids.hint} value={cardId} onValueChange={v => setCardId(String(v))} className="gap-0">
+            {cards.map(c => <RadioRow key={c.id} value={c.id} selected={cardId === c.id} label={c.name} />)}
+          </RadioGroup>
+          <p id={ids.hint} className="pt-2.5 text-[13px] text-muted-foreground">
+            A card bill isn’t spending: what you bought on the card already counted. It lowers what the card owes.
+          </p>
+          <p className="pt-1.5 text-[13px] font-medium text-foreground" aria-live="polite">{problem ? problemHint(problem, spent) : ''}</p>
+          <Button variant="link" onClick={closeSection} className="self-start px-0">Not a card payment</Button>
+        </FieldSet>
       )}
 
       {asking && (
@@ -650,7 +684,7 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
       )}
 
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5">
-        <Button size="lg" disabled={!canSave} onClick={() => onSave({ ...pick, paidFor, repayment, always: offerAlways && always })}>
+        <Button size="lg" disabled={!canSave} onClick={() => onSave({ ...pick, paidFor, repayment, cardPayment, always: offerAlways && always })}>
           {advances ? 'Save and show the next one' : 'Save'}
         </Button>
         <Button variant="link" onClick={onClose}>Not now</Button>

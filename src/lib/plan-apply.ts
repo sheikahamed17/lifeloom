@@ -1,5 +1,5 @@
 import type { MoneyEntryRow } from '@/lib/dexie'
-import { isRepayment } from '@/lib/shares'
+import { isLeftOutOfSpend } from '@/lib/shares'
 import { normaliseTag, type PlanChange, type PlanCreate } from '@/lib/assistant-plan'
 
 /**
@@ -14,7 +14,7 @@ const sameList = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.
 
 /** The payload to write for `change` on `row` now, and the change as actually made; null to skip. */
 export function nextWrite(change: PlanChange, row: MoneyEntryRow | undefined): { payload: Record<string, unknown>; applied: PlanChange } | null {
-  if (!row || row.deleted_at || isRepayment(row)) return null
+  if (!row || row.deleted_at || isLeftOutOfSpend(row)) return null
   if (change.field === 'tags') {
     const before = (change.from as string[] | null) ?? []
     const added = ((change.to as string[] | null) ?? []).filter(t => !before.includes(t))
@@ -59,7 +59,7 @@ export function canCreate(
 ): boolean {
   if (create.kind !== 'expense_share') return true
   if (!person || person.deleted_at) return false
-  if (!entry || entry.deleted_at || isRepayment(entry) || entry.direction !== 'out') return false
+  if (!entry || entry.deleted_at || isLeftOutOfSpend(entry) || entry.direction !== 'out') return false
   const live = sharesOnEntry.filter(sh => !sh.deleted_at)
   if (live.some(sh => sh.person_id === create.payload.person_id)) return false
   return live.reduce((t, sh) => t + sh.amount, 0) + create.payload.amount <= entry.amount

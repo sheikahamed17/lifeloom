@@ -235,7 +235,7 @@ function AccountsPageInner() {
             </NativeSelect>
           </FormField>
         </div>
-        <FormField label="Opening balance" htmlFor="acc-opening">
+        <FormField label={newType === 'liability' ? 'Owed when you started' : 'Opening balance'} htmlFor="acc-opening">
           <Input
             id="acc-opening"
             value={newOpeningBalance}
@@ -243,7 +243,7 @@ function AccountsPageInner() {
             placeholder="0"
             type="text"
             inputMode="decimal"
-            aria-label="Opening balance"
+            aria-label={newType === 'liability' ? 'Owed when you started' : 'Opening balance'}
           />
         </FormField>
         <FormField
@@ -287,6 +287,7 @@ function AccountRowItem({
   const [editName, setEditName] = useState('')
   const [editOpeningBalance, setEditOpeningBalance] = useState('')
   const [editMatchHints, setEditMatchHints] = useState('')
+  const [editType, setEditType] = useState<AccountRow['type']>(account.type)
   const [menuOpen, setMenuOpen] = useState(false)
 
   function startEdit(a: AccountRow) {
@@ -294,6 +295,7 @@ function AccountRowItem({
     setEditName(a.name)
     setEditOpeningBalance(formatMajor(a.opening_balance, a.currency))
     setEditMatchHints(a.match_hints ?? '')
+    setEditType(a.type)
   }
 
   async function saveEdit(id: string) {
@@ -307,6 +309,10 @@ function AccountRowItem({
       icon: account.icon ?? null,
       opening_balance: openingBalanceMinor,
       match_hints: editMatchHints.trim() || null,
+      // A card saved as a bank account by mistake can be switched; its entries stay
+      // and its balance is worked out again (spending raises what a card owes).
+      // Sent only when changed, so a stale form elsewhere can't undo a switch.
+      ...(editType !== account.type ? { type: editType } : {}),
     })
     setEditingId(null)
   }
@@ -325,7 +331,22 @@ function AccountRowItem({
             aria-label="Account name"
           />
         </FormField>
-        <FormField label="Opening balance" htmlFor={`${fid}-opening`}>
+        <FormField
+          label="Type"
+          htmlFor={`${fid}-type`}
+          // Always mounted, so a screen reader hears the hint when the type changes.
+          hint={<span id={`${fid}-type-hint`} aria-live="polite">{editType !== account.type
+            ? editType === 'liability'
+              ? 'Spending on it will raise what you owe, and payments will lower it. Its entries stay as they are. Check what you owed when you started, below.'
+              : 'Money in will raise its balance and spending will lower it. Its entries stay as they are. Check its opening balance, below.'
+            : ''}</span>}
+        >
+          <NativeSelect id={`${fid}-type`} aria-describedby={`${fid}-type-hint`} className={SELECT_CLASS} value={editType} onChange={e => setEditType(e.target.value as AccountRow['type'])}>
+            <NativeSelectOption value="asset">{TYPE_WORD.asset}</NativeSelectOption>
+            <NativeSelectOption value="liability">{TYPE_WORD.liability}</NativeSelectOption>
+          </NativeSelect>
+        </FormField>
+        <FormField label={editType === 'liability' ? 'Owed when you started' : 'Opening balance'} htmlFor={`${fid}-opening`}>
           <Input
             id={`${fid}-opening`}
             value={editOpeningBalance}
@@ -333,7 +354,7 @@ function AccountRowItem({
             placeholder="0"
             type="text"
             inputMode="decimal"
-            aria-label="Opening balance"
+            aria-label={editType === 'liability' ? 'Owed when you started' : 'Opening balance'}
           />
         </FormField>
         <FormField label="Auto-match hints" htmlFor={`${fid}-hints`}>
@@ -355,7 +376,7 @@ function AccountRowItem({
   }
 
   // One line for name + figure, one muted line for what the figure is; actions stay compact.
-  const meta = [TYPE_WORD[account.type], 'opening balance', account.match_hints ? `matches ${account.match_hints}` : null]
+  const meta = [TYPE_WORD[account.type], account.type === 'liability' ? 'owed when you started' : 'opening balance', account.match_hints ? `matches ${account.match_hints}` : null]
     .filter(Boolean)
     .join(', ')
 

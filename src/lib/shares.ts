@@ -74,6 +74,24 @@ export function isRepayment(e: { settles_person_id?: string | null }): boolean {
 }
 
 /**
+ * True for a card bill payment: money out of a bank (often through a UPI app)
+ * that names the card it paid. The card's purchases were already spending when
+ * they were made, so the payment is never spending; in the ledger it lowers what
+ * the card owes (`cardPaymentCredits`). Nothing about the offset is stored.
+ */
+export function isCardPayment(e: { pays_account_id?: string | null; direction?: 'in' | 'out'; account_id?: string | null; settles_person_id?: string | null }): boolean {
+  // Only money out, never a card paying itself, and a repayment tag wins (the same
+  // money can't both settle a person and a card). A later edit that breaks one of
+  // these turns it back into an ordinary entry rather than making it vanish.
+  return !!e.pays_account_id && e.direction === 'out' && e.pays_account_id !== e.account_id && !e.settles_person_id
+}
+
+/** Left out of the spend view, and of anything that treats an entry as spending (shares, plans): never income, never spending. */
+export function isLeftOutOfSpend(e: { settles_person_id?: string | null; pays_account_id?: string | null; direction?: 'in' | 'out'; account_id?: string | null }): boolean {
+  return isRepayment(e) || isCardPayment(e)
+}
+
+/**
  * True when the entry was CREATED as a repayment (cash recorded on the People
  * page, or "Arun paid me 300"), not an existing entry tagged later. The create
  * op stamps every field with one HLC, so the tag and `source` share it; tagging
@@ -86,7 +104,7 @@ export function createdAsRepayment(e: { settles_person_id?: string | null; field
 }
 
 /** The part of an entry you actually spent: amount − Σ shares, clamped at 0. */
-export type SpendRowLike = { id: string; amount: number; direction: 'in' | 'out'; settles_person_id?: string | null }
+export type SpendRowLike = { id: string; amount: number; direction: 'in' | 'out'; settles_person_id?: string | null; pays_account_id?: string | null; account_id?: string | null }
 
 export function yourShare(entry: Pick<SpendRowLike, 'amount' | 'direction'>, shares: ShareLike[] | undefined): number {
   if (entry.direction !== 'out') return entry.amount
@@ -95,17 +113,17 @@ export function yourShare(entry: Pick<SpendRowLike, 'amount' | 'direction'>, sha
 
 /**
  * Spend view: each shared `out` entry is returned with `amount` replaced by
- * your share, and repayments are left out (never income, never spending).
- * With no shares and no repayments the same array comes back.
+ * your share, and repayments and card bill payments are left out (never income,
+ * never spending). With no shares and nothing to leave out, the same array comes back.
  */
 export function withYourShare<E extends SpendRowLike>(entries: E[], shares: ShareLike[]): E[] {
-  const anyRepayment = entries.some(isRepayment)
-  if (!anyRepayment && shares.length === 0) return entries
+  const anyLeftOut = entries.some(isLeftOutOfSpend)
+  if (!anyLeftOut && shares.length === 0) return entries
   const byEntry = sharesByEntry(shares)
-  if (!anyRepayment && byEntry.size === 0) return entries
+  if (!anyLeftOut && byEntry.size === 0) return entries
   const out: E[] = []
   for (const e of entries) {
-    if (isRepayment(e)) continue
+    if (isLeftOutOfSpend(e)) continue
     const mine = byEntry.get(e.id)
     out.push(!mine || e.direction !== 'out' ? e : { ...e, amount: yourShare(e, mine) })
   }
@@ -154,9 +172,46 @@ export function settlementEntries(entries: MoneyEntryRow[], shares: ShareLike[])
   return out
 }
 
-/** Ledger view: the real entries plus a credit pseudo-entry per settled share. */
+export const CARD_PAYMENT_ID_PREFIX = 'cardpay:'
+
+/**
+ * Ledger view helper: one credit pseudo-entry into the paid card per live card
+ * bill payment, same amount, currency and date. The payment itself stays on the
+ * bank it left, so the bank goes down and the card's owed amount goes down by
+ * the same money, and net worth doesn't move.
+ */
+export function cardPaymentCredits(entries: MoneyEntryRow[]): MoneyEntryRow[] {
+  const out: MoneyEntryRow[] = []
+  for (const e of entries) {
+    if (e.deleted_at || !isCardPayment(e)) continue
+    out.push({
+      id: CARD_PAYMENT_ID_PREFIX + e.id,
+      user_id: e.user_id,
+      amount: e.amount,
+      currency: e.currency,
+      direction: 'in',
+      category_id: null,
+      description: e.description,
+      occurred_at: e.occurred_at,
+      source: 'manual',
+      receipt_key: null,
+      raw_input: null,
+      recurring_rule_id: null,
+      merchant: null,
+      tags: [],
+      account_id: e.pays_account_id!,
+      field_hlcs: {},
+      deleted_at: null,
+      created_at: e.occurred_at,
+      updated_at: e.occurred_at,
+    })
+  }
+  return out
+}
+
+/** Ledger view: the real entries plus a credit pseudo-entry per settled share and per card bill payment. */
 export function withSettlements<E extends MoneyEntryRow>(entries: E[], shares: ShareLike[]): MoneyEntryRow[] {
-  const credits = settlementEntries(entries, shares)
+  const credits = [...settlementEntries(entries, shares), ...cardPaymentCredits(entries)]
   return credits.length === 0 ? entries : [...entries, ...credits]
 }
 
@@ -205,7 +260,7 @@ export type OwedRow = {
  */
 export function owedByPerson(entries: MoneyEntryRow[], shares: ShareLike[], people: PersonLike[]): OwedRow[] {
   const spendById = new Map<string, MoneyEntryRow>()
-  for (const e of entries) if (!e.deleted_at && e.direction === 'out' && !isRepayment(e)) spendById.set(e.id, e)
+  for (const e of entries) if (!e.deleted_at && e.direction === 'out' && !isLeftOutOfSpend(e)) spendById.set(e.id, e)
   const personById = new Map(people.map(p => [p.id, p]))
   const rows = new Map<string, OwedRow>()
   const rowFor = (personId: string): OwedRow => {

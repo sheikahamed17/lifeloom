@@ -93,6 +93,11 @@ describe('/api/cron/budgets', () => {
     state.shares = [{ ...state.shares[0], settled_at: new Date().toISOString(), settled_account_id: 'acc' }]
     expect(((await (await POST(req())).json()) as { alerts_created: number }).alerts_created).toBe(0)
   })
+  it('a card bill payment filed under the budget category does not count toward it', async () => {
+    // The whole budget "spent" by a CRED payment of the card's bill: not spending, so no alert.
+    state.money = [{ ...state.money[0], account_id: 'acc-bank', pays_account_id: 'acc-card' }]
+    expect(((await (await POST(req())).json()) as { alerts_created: number }).alerts_created).toBe(0)
+  })
   it('no alert below 80%', async () => {
     state.money = [{ ...state.money[0], amount: 70000 }]
     const res = await POST(req())

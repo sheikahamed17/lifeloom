@@ -73,7 +73,7 @@ export function buildSeeds(): Seed[] {
   // debit-card number (different from the account number) rides as a hint.
   // Everyday Bank is the ★ default for manual/voice/receipt entries.
   add('account', 'demo-acct-bank', daysAgo(30), { name: 'Everyday Bank 4821', type: 'asset', opening_balance: 4200000, currency: 'INR', icon: '🏦', match_hints: '6604', is_default: 1 })
-  add('account', 'demo-acct-card', daysAgo(30), { name: 'Rewards Card 7392', type: 'liability', opening_balance: -850000, currency: 'INR', icon: '💳' })
+  add('account', 'demo-acct-card', daysAgo(30), { name: 'Rewards Card 7392', type: 'liability', opening_balance: 850000, currency: 'INR', icon: '💳' })
   add('account', 'demo-acct-savings', daysAgo(30), { name: 'Savings', type: 'asset', opening_balance: 12000000, currency: 'INR', icon: '🐷' })
 
   // --- Money (minor units, mixed categories/accounts/dates) ---

@@ -65,6 +65,15 @@ describe('aggregateWeek — shared expenses', () => {
     expect(m.owed_total).toBe(700000)
   })
 
+  it('a card bill payment is not spending, and a share on it is not owed', async () => {
+    const bill = { ...rent, id: 'm-bill', amount: 1500000, description: 'CRED Club', source: 'email', account_id: 'acc-bank', occurred_at: '2026-11-05T10:00:00.000Z', settles_person_id: null, pays_account_id: 'acc-card' }
+    const onBill = { ...share, id: 's-bill', money_entry_id: 'm-bill', amount: 500000 }
+    const db = makeFakeDb({ money_entries: [rent, bill], expense_shares: [share, onBill], categories: [], tasks: [], learning_entries: [], note_entries: [] })
+    const m = await aggregateWeek(db, userId, bounds, 'INR')
+    expect(m.spend_total).toBe(1000000)
+    expect(m.owed_total).toBe(1000000)
+  })
+
   it('a settled share: spend unchanged, nothing owed, nothing counted as income', async () => {
     const db = makeFakeDb({ money_entries: [rent], expense_shares: [{ ...share, settled_at: '2026-11-05T00:00:00.000Z', settled_account_id: 'acc' }], categories: [], tasks: [], learning_entries: [], note_entries: [] })
     const m = await aggregateWeek(db, userId, bounds, 'INR')

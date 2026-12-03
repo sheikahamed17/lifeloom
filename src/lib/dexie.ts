@@ -116,6 +116,7 @@ export type MoneyEntryRow = {
   account_id: string | null
   split_group_id?: string | null   // optional: set on split parts; absent on ordinary entries (keeps fixtures lean)
   settles_person_id?: string | null   // optional: set on repayments (see src/lib/shares.ts)
+  pays_account_id?: string | null     // optional: a card bill payment, the card it paid (see src/lib/shares.ts)
   field_hlcs: Record<string, string>
   deleted_at: string | null
   created_at: string

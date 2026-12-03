@@ -144,6 +144,7 @@ export interface MoneyEntryTable {
   account_id: string | null
   split_group_id: string | null
   settles_person_id: string | null
+  pays_account_id: string | null
   field_hlcs: string
   deleted_at: string | null
   created_at: string

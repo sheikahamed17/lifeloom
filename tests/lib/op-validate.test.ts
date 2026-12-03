@@ -50,6 +50,9 @@ describe('validateOpPayload — other kinds', () => {
     expect(validateOpPayload(op('recurring', { interval_count: 0 }, 'update'))).toMatch(/interval_count/)
     expect(validateOpPayload(op('recurring', { end_condition_kind: 'sometimes' }, 'update'))).toMatch(/end_condition_kind/)
     expect(validateOpPayload(op('recurring', { period: 'hourly' }, 'update'))).toMatch(/period/)
+    expect(validateOpPayload(op('account', { type: 'card' }, 'update'))).toMatch(/type/)
+    expect(validateOpPayload(op('account', { type: 'liability' }, 'update'))).toBeNull()
+    expect(validateOpPayload(op('money', { pays_account_id: null }, 'update'))).toBeNull()
     expect(validateOpPayload(op('recurring', { end_condition_kind: 'count', end_count: 4, end_until: null, account_id: null }, 'update'))).toBeNull()
   })
 

@@ -47,7 +47,7 @@ export function categorySuggester(
   // Filed history per merchant and direction, newest first.
   const history = new Map<string, MoneyEntryRow[]>()
   for (const e of entries) {
-    if (e.deleted_at || !e.category_id || e.settles_person_id) continue
+    if (e.deleted_at || !e.category_id || e.settles_person_id || e.pays_account_id) continue
     const key = merchantKey(e.merchant)
     if (!key) continue
     const k = `${e.direction}|${key}`

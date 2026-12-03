@@ -49,7 +49,7 @@ export function useMoneyRowActions(userId: string) {
   // deleted or filed meanwhile, so a confirm can't clobber another device's
   // choice or bring a deleted entry back; undo clears only rows still filed here.
   const fileUnder = useCallback(async (list: MoneyEntryRow[], categoryId: string, categoryName: string) => {
-    const written = await writeCategory(userId, list.map(e => e.id), row => !row.category_id && !row.settles_person_id, categoryId)
+    const written = await writeCategory(userId, list.map(e => e.id), row => !row.category_id && !row.settles_person_id && !row.pays_account_id, categoryId)
     if (written.length === 0) return
     undo.push(written.length === 1 ? `Filed under ${categoryName}` : `Filed ${written.length} under ${categoryName}`, async () => {
       await writeCategory(userId, written, row => row.category_id === categoryId, null)
@@ -80,7 +80,7 @@ export function useMoneyRowActions(userId: string) {
       }
       await writeRules(false)
       undoRules = () => writeRules(true)
-      const written = await writeCategory(userId, list.map(e => e.id), row => !row.category_id && !row.settles_person_id, categoryId)
+      const written = await writeCategory(userId, list.map(e => e.id), row => !row.category_id && !row.settles_person_id && !row.pays_account_id, categoryId)
       if (written.length === 0) pushPullOnce({ userId }).catch(err => console.error('sync', err))
       const name = merchant.trim()
       undo.push(`${written.length > 1 ? `Filed ${written.length}` : 'Filed'} under ${categoryName}. New ${name} alerts will be too`, async () => {
@@ -206,7 +206,41 @@ export function useMoneyRowActions(userId: string) {
     }
   }, [userId, undo])
 
-  return { setCategory, fileUnder, alwaysFile, linkCard, paidFor, markRepayment, activeAccounts }
+  const markCardPayment = useMarkCardPayment(userId)
+
+  return { setCategory, fileUnder, alwaysFile, linkCard, paidFor, markRepayment, markCardPayment, activeAccounts }
+}
+
+/**
+ * A card bill payment: this money out paid `card` (null = it isn't a card
+ * payment after all). It leaves spending and lowers what the card owes. Undo
+ * puts back what was there, unless the entry was changed or deleted since.
+ * On its own so the money list can use it without the rest of the row actions.
+ */
+export function useMarkCardPayment(userId: string) {
+  const undo = useUndo()
+  return useCallback(async (e: MoneyEntryRow, card: AccountRow | null) => {
+    try {
+      const previous = e.pays_account_id ?? null
+      const next = card?.id ?? null
+      // A card can't pay itself (that would cancel the spend and leave the money
+      // nowhere), and a repayment stays a repayment.
+      if (previous === next || (next && (next === e.account_id || e.settles_person_id))) return
+      await applyLocalOp(await generateOp({ entity_kind: 'money', entity_id: e.id, op_type: 'update', payload: { pays_account_id: next }, user_id: userId }))
+      pushPullOnce({ userId }).catch(err => console.error('sync', err))
+      const amount = formatMinor(e.amount, e.currency)
+      undo.push(card ? `${amount} counted as paying ${card.name}` : `${amount} is no longer a card payment`, async () => {
+        // Any update clears a delete, so never write to an entry deleted since.
+        const row = await db.money_entries.get(e.id)
+        if (!row || row.deleted_at || (row.pays_account_id ?? null) !== next) return
+        await applyLocalOp(await generateOp({ entity_kind: 'money', entity_id: e.id, op_type: 'update', payload: { pays_account_id: previous }, user_id: userId }))
+        pushPullOnce({ userId }).catch(err => console.error('sync', err))
+      })
+    } catch (err) {
+      console.error('mark card payment', err)
+      undo.push('Couldn’t save the card payment. Try again.')
+    }
+  }, [userId, undo])
 }
 
 // Max money ops before each sync: a batch must never send hundreds of ops in

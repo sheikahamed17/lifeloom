@@ -207,3 +207,19 @@ export function netWorthSeries(
     return { label: period.label, net }
   })
 }
+
+/**
+ * The opening balance that makes `account` stand at `target` today, given its
+ * entries and transfers: the owner types what their bank's app shows now (a
+ * card's total outstanding, a bank balance) instead of a starting amount for a
+ * date they can't know. Works for either type: balance = opening ± delta.
+ */
+export function openingForBalanceToday(
+  account: AccountLike,
+  ledger: MoneyEntryRow[],
+  transfers: TransferLike[],
+  toAcct: (e: MoneyEntryRow) => number,
+  target: number,
+): number {
+  return target - accountBalance({ ...account, opening_balance: 0 }, ledger, transfers, toAcct)
+}

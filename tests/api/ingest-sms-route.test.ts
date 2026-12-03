@@ -8,6 +8,18 @@ const opLog: Row[] = []
 const pushRows: Row[] = []
 let accountsRows: Row[] = []
 let categoriesRows: Row[] = []
+let moneyRows: Row[] = []
+
+/** The simple where() forms the route uses, applied to fake rows. */
+function matches(r: Row, conds: Array<{ col: string; op: string; val: unknown }>): boolean {
+  return conds.every(({ col, op, val }) =>
+    op === '=' ? r[col] === val
+    : op === 'is' ? (val === null ? r[col] == null : r[col] === val)
+    : op === '>=' ? String(r[col]) >= String(val)
+    : op === '<=' ? String(r[col]) <= String(val)
+    : op === 'in' ? (val as unknown[]).includes(r[col])
+    : true)
+}
 
 function makeFakeDb() {
   return {
@@ -44,6 +56,7 @@ function makeFakeDb() {
           }
           // The route narrows in SQL; ruleCategory re-checks archived/deleted, so all rows are returned.
           if (table === 'categories') return categoriesRows.filter(r => r.user_id === U)
+          if (table === 'money_entries') return moneyRows.filter(r => matches(r, conditions))
           return []
         },
       }
@@ -106,6 +119,7 @@ describe('POST /api/ingest/sms', () => {
     pushRows.length = 0
     accountsRows.length = 0
     categoriesRows = []
+    moneyRows = []
     parseSmsMock.mockReset()
     sendPushMock.mockClear()
     currentFakeDb = makeFakeDb()
@@ -129,6 +143,34 @@ describe('POST /api/ingest/sms', () => {
     expect(opLog).toHaveLength(1)
     expect(opLog[0].entity_kind).toBe('money')
     expect(String(opLog[0].entity_id).startsWith('sms-')).toBe(true)
+  })
+
+  it('an alert for a payment a recurring rule already recorded fills in that entry instead of adding one', async () => {
+    const now = new Date().toISOString()
+    moneyRows = [{ id: 'recur-entry-r1-x', user_id: U, source: 'recurring', raw_input: null, direction: 'out', amount: 1000000, currency: 'INR', occurred_at: now, account_id: null, merchant: null, deleted_at: null }]
+    parseSmsMock.mockResolvedValue({ is_transaction: true, amount: 1000000, currency: 'INR', direction: 'out', merchant: 'BIKE FINANCE' })
+    const res = await POST(req(goodToken, 'Rs.10,000 debited towards BIKE FINANCE EMI'))
+    const body = await res.json() as { added: boolean; matched?: boolean }
+    expect(body).toMatchObject({ added: false, matched: true })
+    expect(opLog).toHaveLength(1)
+    expect(opLog[0]).toMatchObject({ op_type: 'update', entity_id: 'recur-entry-r1-x', entity_kind: 'money' })
+    expect(JSON.parse(String(opLog[0].payload))).toMatchObject({ raw_input: 'Rs.10,000 debited towards BIKE FINANCE EMI', merchant: 'BIKE FINANCE' })
+    expect(sendPushMock).not.toHaveBeenCalled()
+    // Sent again, the alert is caught by the usual duplicate check.
+    expect(((await (await POST(req(goodToken, 'Rs.10,000 debited towards BIKE FINANCE EMI'))).json()) as { added: boolean }).added).toBe(false)
+    expect(opLog).toHaveLength(1)
+  })
+
+  it('a different amount, or an entry already matched, is not a twin', async () => {
+    const now = new Date().toISOString()
+    moneyRows = [
+      { id: 'a', user_id: U, source: 'recurring', raw_input: null, direction: 'out', amount: 999900, currency: 'INR', occurred_at: now, account_id: null, deleted_at: null },
+      { id: 'b', user_id: U, source: 'recurring', raw_input: 'already matched', direction: 'out', amount: 1000000, currency: 'INR', occurred_at: now, account_id: null, deleted_at: null },
+    ]
+    parseSmsMock.mockResolvedValue({ is_transaction: true, amount: 1000000, currency: 'INR', direction: 'out', merchant: 'BIKE FINANCE' })
+    const body = await (await POST(req(goodToken, 'Rs.10,000 debited towards BIKE FINANCE'))).json() as { added: boolean }
+    expect(body.added).toBe(true)
+    expect(opLog[0].op_type).toBe('create')
   })
 
   it('skips a non-transaction (added:false, no op)', async () => {

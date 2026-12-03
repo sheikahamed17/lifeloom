@@ -7,11 +7,19 @@ import { authClient } from '@/lib/auth-client'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useArchivedAccounts } from '@/hooks/use-archived-accounts'
 import { useMoneyEntries } from '@/hooks/use-money-entries'
+import { useExpenseShares } from '@/hooks/use-expense-shares'
+import { useTransfers } from '@/hooks/use-transfers'
+import { useUserPrefs } from '@/hooks/use-user-prefs'
+import { useFxRates } from '@/hooks/use-fx-rates'
+import { convertViaRates } from '@/lib/fx'
+import { withSettlements } from '@/lib/shares'
+import { loanIdsOf, loanIdsWith } from '@/lib/loans'
+import { accountBalance, openingForBalanceToday, type AccountLike } from '@/lib/accounts'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import { planAccountBackfill } from '@/lib/account-match'
 import { tagEntries } from '@/lib/account-autotag'
 import { defaultToggleUpdates, pickDefaultAccountId } from '@/lib/default-account'
-import { formatMajor, formatMinor, parseAmountFor } from '@/lib/currency'
+import { editableAmount, formatMinor, parseSignedAmountFor } from '@/lib/currency'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,7 +31,7 @@ import { PageShell } from '@/components/layout/page-shell'
 import { IconTile } from '@/components/shared/icon-tile'
 import { RowMenu } from '@/components/shared/row-menu'
 import { UndoProvider, useUndo } from '@/components/providers/undo-provider'
-import { db, type AccountRow } from '@/lib/dexie'
+import { db, type AccountRow, type MoneyEntryRow } from '@/lib/dexie'
 
 const BACK = { href: '/settings', label: 'Settings' }
 const DESCRIPTION = 'Bank accounts, cards and loans, and which card is which.'
@@ -33,8 +41,17 @@ type Kind = 'asset' | 'card' | 'loan'
 const KIND_WORD: Record<Kind, string> = { asset: 'Bank or cash', card: 'Credit card', loan: 'Loan' }
 const kindOf = (a: Pick<AccountRow, 'type' | 'liability_kind'>): Kind => a.type === 'asset' ? 'asset' : a.liability_kind === 'loan' ? 'loan' : 'card'
 const kindFields = (k: Kind) => ({ type: k === 'asset' ? 'asset' as const : 'liability' as const, liability_kind: k === 'loan' ? 'loan' as const : null })
-/** The starting amount, named for what it means on that kind of account. */
-const STARTING_WORD: Record<Kind, string> = { asset: 'Opening balance', card: 'Owed when you started', loan: 'Left to pay when you started' }
+/**
+ * The account's figure today, named for what it means on that kind of account. The
+ * owner types what their bank's app shows now; the stored opening balance is worked
+ * out from it and the account's entries (openingForBalanceToday).
+ */
+const TODAY_WORD: Record<Kind, string> = { asset: 'Balance today', card: 'What you owe today', loan: 'Left to pay today' }
+const TODAY_HINT: Record<Kind, string> = {
+  asset: 'What your bank’s app shows now. New entries move it from there.',
+  card: 'The total outstanding in your card’s app, including what isn’t billed yet. A card in credit is a minus amount. New entries move it from there.',
+  loan: 'What your lender says is left to pay now. Its EMIs move it from there.',
+}
 
 function KindOptions() {
   return (
@@ -74,6 +91,23 @@ function AccountsPageInner() {
   const accounts = useAccounts(userId ?? undefined)
   const archived = useArchivedAccounts(userId ?? undefined)
   const entries = useMoneyEntries(userId ?? undefined)
+  const shares = useExpenseShares(userId ?? undefined)
+  const transfers = useTransfers(userId ?? undefined)
+  const { prefs } = useUserPrefs()
+  const { rates } = useFxRates([...SUPPORTED_CURRENCIES])
+  const ledger = useMemo(() => withSettlements(entries, shares, loanIdsOf(accounts)), [entries, shares, accounts])
+  const balances = useMemo(() => {
+    const toAcctFor = (acct: AccountLike) => (e: MoneyEntryRow) => e.currency === acct.currency
+      ? e.amount
+      : convertViaRates(e.amount, e.currency, acct.currency, e.occurred_at, rates, prefs.fx_overrides ?? {})?.amount ?? 0
+    return {
+      today: (acct: AccountLike) => accountBalance(acct, ledger, transfers, toAcctFor(acct)),
+      // Worked out on the ledger the account will have with its new kind: a switch to or
+      // from a loan adds or drops its EMI credits.
+      openingFor: (acct: AccountLike & { liability_kind?: 'card' | 'loan' | null }, target: number) =>
+        openingForBalanceToday(acct, withSettlements(entries, shares, loanIdsWith(accounts, acct)), transfers, toAcctFor(acct), target),
+    }
+  }, [ledger, entries, shares, accounts, transfers, rates, prefs.fx_overrides])
   const defaultId = useMemo(() => pickDefaultAccountId(accounts), [accounts])
   const backfill = useMemo(() => planAccountBackfill(entries, accounts), [entries, accounts])
   const [tagged, setTagged] = useState<number | null>(null)
@@ -104,7 +138,8 @@ function AccountsPageInner() {
 
   async function addAccount() {
     if (!userId || !newName.trim() || !newOpeningBalance.trim()) return
-    const openingBalanceMinor = parseAmountFor(newOpeningBalance, newCurrency)
+    // A new account has no entries yet, so today's figure is its opening balance.
+    const openingBalanceMinor = parseSignedAmountFor(newOpeningBalance, newCurrency)
     if (openingBalanceMinor === null) return
 
     const op = await generateOp({
@@ -179,6 +214,7 @@ function AccountsPageInner() {
               onToggleDefault={toggleDefault}
               onArchive={archiveAccount}
               onUpdate={updateAccount}
+              balances={balances}
             />
           ))}
         </ul>
@@ -208,7 +244,7 @@ function AccountsPageInner() {
           <p className="pt-2 text-sm text-muted-foreground">No untagged past alerts match your accounts.</p>
         )}
         <p role="status" className="text-sm text-muted-foreground empty:hidden">
-          {tagged ? `Tagged ${tagged} past ${tagged === 1 ? 'entry' : 'entries'}.` : ''}
+          {tagged ? `Tagged ${tagged} past ${tagged === 1 ? 'entry' : 'entries'}. If an account’s figure today no longer matches your bank’s app, set it again from Edit.` : ''}
         </p>
       </SettingsCard>
 
@@ -249,7 +285,7 @@ function AccountsPageInner() {
             </NativeSelect>
           </FormField>
         </div>
-        <FormField label={STARTING_WORD[newKind]} htmlFor="acc-opening">
+        <FormField label={TODAY_WORD[newKind]} htmlFor="acc-opening" hint={TODAY_HINT[newKind]}>
           <Input
             id="acc-opening"
             value={newOpeningBalance}
@@ -257,7 +293,8 @@ function AccountsPageInner() {
             placeholder="0"
             type="text"
             inputMode="decimal"
-            aria-label={STARTING_WORD[newKind]}
+            aria-label={TODAY_WORD[newKind]}
+            aria-describedby="acc-opening-hint"
           />
         </FormField>
         <FormField
@@ -285,6 +322,7 @@ function AccountsPageInner() {
 }
 
 function AccountRowItem({
+  balances,
   account,
   isDefault,
   onToggleDefault,
@@ -296,10 +334,13 @@ function AccountRowItem({
   onToggleDefault: (id: string) => void
   onArchive: (id: string) => void
   onUpdate: (id: string, payload: Record<string, string | number | null>) => void
+  balances: { today: (a: AccountLike) => number; openingFor: (a: AccountLike & { liability_kind?: 'card' | 'loan' | null }, target: number) => number }
 }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
-  const [editOpeningBalance, setEditOpeningBalance] = useState('')
+  const [editOpeningBalance, setEditOpeningBalance] = useState('')   // today's figure, as typed
+  const [todayAtStart, setTodayAtStart] = useState('')
+  const [todayError, setTodayError] = useState(false)
   const [editMatchHints, setEditMatchHints] = useState('')
   const [editKind, setEditKind] = useState<Kind>(kindOf(account))
   const [menuOpen, setMenuOpen] = useState(false)
@@ -307,21 +348,28 @@ function AccountRowItem({
   function startEdit(a: AccountRow) {
     setEditingId(a.id)
     setEditName(a.name)
-    setEditOpeningBalance(formatMajor(a.opening_balance, a.currency))
+    const today = editableAmount(balances.today(a), a.currency)
+    setEditOpeningBalance(today)
+    setTodayAtStart(today)
     setEditMatchHints(a.match_hints ?? '')
     setEditKind(kindOf(a))
   }
 
   async function saveEdit(id: string) {
     const trimmed = editName.trim()
-    if (!trimmed || !editOpeningBalance.trim()) return
-    const openingBalanceMinor = parseAmountFor(editOpeningBalance, account.currency)
-    if (openingBalanceMinor === null) return
+    if (!trimmed) return
+    const target = parseSignedAmountFor(editOpeningBalance, account.currency)
+    if (target === null) return setTodayError(true)
+    // The figure on screen is the one saved: worked out again when it was changed, or
+    // when the type changed (the same number means something else on the new type).
+    const unchanged = editKind === kindOf(account) && target === parseSignedAmountFor(todayAtStart, account.currency)
+    const openingBalanceMinor = unchanged ? account.opening_balance : balances.openingFor({ ...account, ...kindFields(editKind) }, target)
     await onUpdate(id, {
       name: trimmed,
       // The emoji field is gone from the form; the stored icon is passed through unchanged.
       icon: account.icon ?? null,
-      opening_balance: openingBalanceMinor,
+      // Sent only when it moved, so a name-only edit can't undo a figure set elsewhere.
+      ...(openingBalanceMinor !== account.opening_balance ? { opening_balance: openingBalanceMinor } : {}),
       match_hints: editMatchHints.trim() || null,
       // A card saved as a bank account by mistake can be switched; its entries stay
       // and its balance is worked out again (spending raises what a card owes).
@@ -352,26 +400,29 @@ function AccountRowItem({
           // Always mounted, so a screen reader hears the hint when the type changes.
           hint={<span id={`${fid}-type-hint`} aria-live="polite">{editKind !== kindOf(account)
             ? editKind === 'card'
-              ? 'Spending on it will raise what you owe, and payments will lower it. Its entries stay as they are. Check what you owed when you started, below.'
+              ? 'Spending on it will raise what you owe, and payments will lower it. Its entries stay as they are. Check what you owe today, below.'
               : editKind === 'loan'
-                ? 'Its EMIs will count as spending and lower what is left on it. Its entries stay as they are. Check what was left to pay when you started, below.'
-                : 'Money in will raise its balance and spending will lower it. Its entries stay as they are. Check its opening balance, below.'
+                ? 'Its EMIs will count as spending and lower what is left on it. Its entries stay as they are. Check what is left to pay today, below.'
+                : 'Money in will raise its balance and spending will lower it. Its entries stay as they are. Check its balance today, below.'
             : ''}</span>}
         >
           <NativeSelect id={`${fid}-type`} aria-describedby={`${fid}-type-hint`} className={SELECT_CLASS} value={editKind} onChange={e => setEditKind(e.target.value as Kind)}>
             <KindOptions />
           </NativeSelect>
         </FormField>
-        <FormField label={STARTING_WORD[editKind]} htmlFor={`${fid}-opening`}>
+        <FormField label={TODAY_WORD[editKind]} htmlFor={`${fid}-opening`} hint={TODAY_HINT[editKind]}>
           <Input
             id={`${fid}-opening`}
             value={editOpeningBalance}
-            onChange={e => setEditOpeningBalance(e.target.value)}
+            onChange={e => { setEditOpeningBalance(e.target.value); setTodayError(false) }}
             placeholder="0"
             type="text"
             inputMode="decimal"
-            aria-label={STARTING_WORD[editKind]}
+            aria-label={TODAY_WORD[editKind]}
+            aria-describedby={`${fid}-opening-hint${todayError ? ` ${fid}-opening-err` : ''}`}
+            aria-invalid={todayError || undefined}
           />
+          {todayError && <p id={`${fid}-opening-err`} role="alert" className="pt-1 text-[13px] font-medium text-warning">Type a number, like 12,575 or -500.</p>}
         </FormField>
         <FormField label="Auto-match hints" htmlFor={`${fid}-hints`}>
           <Input
@@ -392,7 +443,12 @@ function AccountRowItem({
   }
 
   // One line for name + figure, one muted line for what the figure is; actions stay compact.
-  const meta = [KIND_WORD[kindOf(account)], STARTING_WORD[kindOf(account)].toLowerCase(), account.match_hints ? `matches ${account.match_hints}` : null]
+  const todayFigure = balances.today(account)
+  const meta = [
+    KIND_WORD[kindOf(account)],
+    account.type === 'liability' && todayFigure < 0 ? 'in credit today' : TODAY_WORD[kindOf(account)].toLowerCase(),
+    account.match_hints ? `matches ${account.match_hints}` : null,
+  ]
     .filter(Boolean)
     .join(', ')
 
@@ -402,7 +458,7 @@ function AccountRowItem({
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex items-baseline justify-between gap-2">
           <span className="min-w-0 truncate text-[15px] font-semibold">{account.name}</span>
-          <span className="shrink-0 text-[15px] font-semibold tabular-nums">{formatMinor(account.opening_balance, account.currency)}</span>
+          <span className="shrink-0 text-[15px] font-semibold">{formatMinor(account.type === 'liability' && todayFigure < 0 ? -todayFigure : todayFigure, account.currency)}</span>
         </div>
         <p className="truncate text-[13px] text-muted-foreground">{meta}</p>
       </div>

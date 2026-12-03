@@ -31,6 +31,14 @@ export function loanIdsOf(accounts: (Kinded & { id: string })[]): Set<string> {
   return new Set(accounts.filter(isLoan).map(a => a.id))
 }
 
+/** `loanIdsOf(accounts)` as it will be once `account` takes its new kind (switching to or from a loan moves its EMI credits). */
+export function loanIdsWith(accounts: (Kinded & { id: string })[], account: Kinded & { id: string }): Set<string> {
+  const ids = loanIdsOf(accounts)
+  if (isLoan(account)) ids.add(account.id)
+  else ids.delete(account.id)
+  return ids
+}
+
 export type LoanSummary = {
   owed: number                 // account currency, from accountBalance (opening − delta)
   paymentsLeft: number | null  // across the rules that pay it; null when there is none, or one never ends

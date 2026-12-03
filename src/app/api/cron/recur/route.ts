@@ -9,6 +9,7 @@ import type { Op } from '@/types/ops'
 import { applyOp } from '@/lib/op-log'
 import { materializeRow } from '@/lib/materialize'
 import { buildRecurOp } from '@/lib/recur-emit'
+import { fillFromRule, pickTwin, twinWindow, type TwinLike } from '@/lib/recur-twin'
 
 export const dynamic = 'force-dynamic'
 
@@ -78,6 +79,31 @@ async function recordProgress(
   await materializeRow(db, op, userId)
 }
 
+/** An imported (email/SMS) entry, not yet linked to a rule, that is this due payment. Best-effort: null on any failure. */
+async function importedTwin(
+  db: ReturnType<typeof createDb>,
+  userId: string,
+  due: string,
+  tpl: { amount: number; currency: string; direction: string; account_id: string | null },
+) {
+  try {
+    const win = twinWindow(due)
+    const candidates = await db.selectFrom('money_entries')
+      .where('user_id', '=', userId).where('deleted_at', 'is', null)
+      .where('source', 'in', ['email', 'sms']).where('recurring_rule_id', 'is', null)
+      .where('settles_person_id', 'is', null).where('pays_account_id', 'is', null).where('split_group_id', 'is', null)
+      .where('direction', '=', tpl.direction as 'in' | 'out').where('amount', '=', tpl.amount).where('currency', '=', tpl.currency)
+      .where('occurred_at', '>=', win.from).where('occurred_at', '<=', win.to)
+      .select(['id', 'amount', 'currency', 'direction', 'occurred_at', 'account_id', 'category_id', 'repays_loan_id', 'description', 'deleted_at'])
+      .execute()
+    return pickTwin(candidates as unknown as (TwinLike & { category_id: string | null; repays_loan_id: string | null; description: string | null })[],
+      { amount: tpl.amount, currency: tpl.currency, direction: tpl.direction as 'in' | 'out', occurred_at: due, account_id: tpl.account_id })
+  } catch (err) {
+    console.warn('recur twin check skipped', err)
+    return null
+  }
+}
+
 async function insertOp(db: ReturnType<typeof createDb>, op: Op, userId: string) {
   await db
     .insertInto('op_log')
@@ -136,6 +162,29 @@ async function emitEntry(
     .select(['amount', 'currency', 'direction', 'category_id', 'description', 'from_account_id', 'to_account_id', 'account_id', 'repays_loan_id'])
     .executeTakeFirst()
   if (!tpl) return
+
+  // The same payment already imported from a bank alert (it can arrive before
+  // the cron runs): link that entry to the rule and file it, instead of adding a
+  // second one. The op keeps the rule's per-due id, so a re-run adds nothing.
+  if (!(tpl.from_account_id && tpl.to_account_id) && rule.period !== 'daily') {
+    const twin = await importedTwin(db, userId, rule.next_due_at, tpl)
+    if (twin) {
+      const link: Op = {
+        id: opId,
+        hlc: serverHlcFor(new Date().toISOString()),
+        device_id: 'cron',
+        user_id: userId,
+        entity_kind: 'money',
+        entity_id: twin.id,
+        op_type: 'update',
+        payload: fillFromRule(twin, { id: rule.id, ...tpl }),
+        schema_version: 1,
+      }
+      await insertOp(db, link, userId)
+      try { await materializeRow(db, link, userId) } catch (err) { console.error('recur twin materialize failed', err) }
+      return
+    }
+  }
 
   // A rule with BOTH account ids emits a transfer; otherwise a money entry.
   // Stamped now, not at the due date: the cron runs hours after it, and a device

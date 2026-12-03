@@ -9,6 +9,7 @@ import { useAccounts } from '@/hooks/use-accounts'
 import { useMoneyEntries } from '@/hooks/use-money-entries'
 import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { withSettlements } from '@/lib/shares'
+import { loanIdsOf } from '@/lib/loans'
 import { useTransfers } from '@/hooks/use-transfers'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
 import { useFxRates } from '@/hooks/use-fx-rates'
@@ -26,7 +27,7 @@ export function GoalsWidget({ userId }: Props) {
   const accounts = useAccounts(userId)
   const entriesRaw = useMoneyEntries(userId)
   const shares = useExpenseShares(userId)
-  const entries = useMemo(() => withSettlements(entriesRaw, shares), [entriesRaw, shares])
+  const entries = useMemo(() => withSettlements(entriesRaw, shares, loanIdsOf(accounts)), [entriesRaw, shares, accounts])
   const transfers = useTransfers(userId)
   const { prefs } = useUserPrefs()
   const { rates } = useFxRates([...SUPPORTED_CURRENCIES])

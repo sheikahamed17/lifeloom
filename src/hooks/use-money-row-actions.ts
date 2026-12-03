@@ -243,6 +243,33 @@ export function useMarkCardPayment(userId: string) {
   }, [userId, undo])
 }
 
+/**
+ * A loan EMI: this money out paid down `loan` (null = it doesn't). It stays
+ * spending and lowers what is left on the loan. Undo as for card payments.
+ */
+export function useMarkLoanPayment(userId: string) {
+  const undo = useUndo()
+  return useCallback(async (e: MoneyEntryRow, loan: AccountRow | null) => {
+    try {
+      const previous = e.repays_loan_id ?? null
+      const next = loan?.id ?? null
+      if (previous === next || (next && (next === e.account_id || e.settles_person_id))) return
+      await applyLocalOp(await generateOp({ entity_kind: 'money', entity_id: e.id, op_type: 'update', payload: { repays_loan_id: next }, user_id: userId }))
+      pushPullOnce({ userId }).catch(err => console.error('sync', err))
+      const amount = formatMinor(e.amount, e.currency)
+      undo.push(loan ? `${amount} counted as an EMI on ${loan.name}` : `${amount} is no longer an EMI`, async () => {
+        const row = await db.money_entries.get(e.id)
+        if (!row || row.deleted_at || (row.repays_loan_id ?? null) !== next) return
+        await applyLocalOp(await generateOp({ entity_kind: 'money', entity_id: e.id, op_type: 'update', payload: { repays_loan_id: previous }, user_id: userId }))
+        pushPullOnce({ userId }).catch(err => console.error('sync', err))
+      })
+    } catch (err) {
+      console.error('mark loan payment', err)
+      undo.push('Couldn’t save the EMI. Try again.')
+    }
+  }, [userId, undo])
+}
+
 // Max money ops before each sync: a batch must never send hundreds of ops in
 // one /api/sync request (D1 per-request limits, the 2026-08-05 1102 incident).
 const CHUNK = 50

@@ -22,6 +22,8 @@ export const RecurringPayloadObject = z.object({
   to_account_id: z.string().min(1).nullable().optional(),
   // A money rule's entries are on this account (moving its balance); ignored by transfer rules.
   account_id: z.string().min(1).nullable().optional(),
+  // ...and each entry pays down this loan (still spending; lowers what is left on it).
+  repays_loan_id: z.string().min(1).nullable().optional(),
 })
 
 export const RecurringPayloadSchema = RecurringPayloadObject.refine(

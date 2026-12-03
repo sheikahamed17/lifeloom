@@ -92,6 +92,7 @@ export type RecurringRuleRow = {
   from_account_id?: string | null   // transfer rule: source account (optional keeps fixtures lean)
   to_account_id?: string | null     // transfer rule: destination account
   account_id?: string | null        // money rule: the account each entry is on
+  repays_loan_id?: string | null    // money rule: each entry pays down this loan
   field_hlcs: Record<string, string>
   deleted_at: string | null
   created_at: string
@@ -117,6 +118,7 @@ export type MoneyEntryRow = {
   split_group_id?: string | null   // optional: set on split parts; absent on ordinary entries (keeps fixtures lean)
   settles_person_id?: string | null   // optional: set on repayments (see src/lib/shares.ts)
   pays_account_id?: string | null     // optional: a card bill payment, the card it paid (see src/lib/shares.ts)
+  repays_loan_id?: string | null      // optional: a loan EMI, the loan it pays down (see src/lib/loans.ts)
   field_hlcs: Record<string, string>
   deleted_at: string | null
   created_at: string
@@ -195,6 +197,7 @@ export type AccountRow = {
   is_archived: number
   match_hints: string | null
   is_default?: number             // 0/1; absent on accounts created before migration 0027
+  liability_kind?: 'card' | 'loan' | null   // a liability is a card unless 'loan' (migration 0037)
   field_hlcs: Record<string, string>
   deleted_at: string | null
   created_at: string

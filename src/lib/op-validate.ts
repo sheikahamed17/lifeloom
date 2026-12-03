@@ -41,17 +41,20 @@ const date = (nullable = false): Rule => ({ type: 'date', nullable })
 const CURRENCY: Rule = { type: 'currency' }
 const DIRECTION: Rule = { type: 'enum', values: ['in', 'out'] }
 const TAGS: Rule = { type: 'strings' }
+// An id of another record (an account): text, or null to clear it.
+const ID_TEXT: Rule = { type: 'text', nullable: true, max: 200 }
 
 const RULES: Partial<Record<Op['entity_kind'], Record<string, Rule>>> = {
-  money: { amount: int(0), currency: CURRENCY, direction: DIRECTION, occurred_at: date(), tags: TAGS },
+  money: { amount: int(0), currency: CURRENCY, direction: DIRECTION, occurred_at: date(), tags: TAGS, pays_account_id: ID_TEXT, repays_loan_id: ID_TEXT },
   recurring: {
     amount: int(0), currency: CURRENCY, direction: DIRECTION, interval_count: int(1),
     end_count: int(1, true), occurrences_so_far: int(0), anchor_at: date(), next_due_at: date(), end_until: date(true),
     end_condition_kind: { type: 'enum', values: ['never', 'until', 'count'] },
+    account_id: ID_TEXT, repays_loan_id: ID_TEXT,
     period: { type: 'enum', values: ['daily', 'weekly', 'monthly', 'yearly'] },
   },
   budget: { amount: int(0), currency: CURRENCY },
-  account: { opening_balance: int(), currency: CURRENCY, type: { type: 'enum', values: ['asset', 'liability'] } },   // a liability's opening balance is what was owed (positive)
+  account: { opening_balance: int(), currency: CURRENCY, type: { type: 'enum', values: ['asset', 'liability'] }, liability_kind: { type: 'enum', values: ['card', 'loan'], nullable: true } },   // a liability's opening balance is what was owed (positive)
   goal: { target_amount: int(0), saved_amount: int(0), currency: CURRENCY },
   transfer: { amount: int(0), currency: CURRENCY, occurred_at: date() },
   expense_share: { amount: int(0), settled_at: date(true) },

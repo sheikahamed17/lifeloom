@@ -26,6 +26,7 @@ import { matchNames, suggestPayer } from '@/lib/people-match'
 import { owedByPerson, owesAndHolds, recordedTwin } from '@/lib/shares'
 import type { ShareDraftRow } from '@/lib/share-edit'
 import { reviewQueue, type ReviewItem } from '@/lib/review-queue'
+import { isCard } from '@/lib/loans'
 import { currencySymbol, formatMinor } from '@/lib/currency'
 import { formatLocalDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -404,7 +405,7 @@ function ReviewEditor({ userId, item, accounts, people, suggestedId, suggestedCa
   // it was known or is being picked above, and not on a spend made on a card.
   const fromId = pick.account?.id ?? e.account_id
   const fromIsCard = !!fromId && accounts.find(a => a.id === fromId)?.type === 'liability'
-  const cards = accounts.filter(a => a.type === 'liability' && a.id !== fromId)
+  const cards = accounts.filter(a => isCard(a) && a.id !== fromId)
   const canPayCard = canPayFor && !fromIsCard && cards.length > 0
   const [cardId, setCardId] = useState('')
   const cardPayment = section === 'cardPay' ? cards.find(c => c.id === cardId) ?? null : null

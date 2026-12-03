@@ -26,10 +26,25 @@ import { UndoProvider, useUndo } from '@/components/providers/undo-provider'
 import { db, type AccountRow } from '@/lib/dexie'
 
 const BACK = { href: '/settings', label: 'Settings' }
-const DESCRIPTION = 'Bank accounts and cards, and which card is which.'
+const DESCRIPTION = 'Bank accounts, cards and loans, and which card is which.'
 
-/** Plain words for the account type: no "asset"/"liability" in the UI. */
-const TYPE_WORD: Record<AccountRow['type'], string> = { asset: 'Bank or cash', liability: 'Card or loan' }
+/** What an account is, in plain words: no "asset"/"liability" in the UI. A liability is a card unless marked as a loan. */
+type Kind = 'asset' | 'card' | 'loan'
+const KIND_WORD: Record<Kind, string> = { asset: 'Bank or cash', card: 'Credit card', loan: 'Loan' }
+const kindOf = (a: Pick<AccountRow, 'type' | 'liability_kind'>): Kind => a.type === 'asset' ? 'asset' : a.liability_kind === 'loan' ? 'loan' : 'card'
+const kindFields = (k: Kind) => ({ type: k === 'asset' ? 'asset' as const : 'liability' as const, liability_kind: k === 'loan' ? 'loan' as const : null })
+/** The starting amount, named for what it means on that kind of account. */
+const STARTING_WORD: Record<Kind, string> = { asset: 'Opening balance', card: 'Owed when you started', loan: 'Left to pay when you started' }
+
+function KindOptions() {
+  return (
+    <>
+      <NativeSelectOption value="asset">{KIND_WORD.asset}</NativeSelectOption>
+      <NativeSelectOption value="card">{KIND_WORD.card}</NativeSelectOption>
+      <NativeSelectOption value="loan">{KIND_WORD.loan}</NativeSelectOption>
+    </>
+  )
+}
 
 export default function AccountsPage() {
   return (
@@ -44,7 +59,7 @@ function AccountsPageInner() {
   const undo = useUndo()
   const [userId, setUserId] = useState<string | null>(null)
   const [newName, setNewName] = useState('')
-  const [newType, setNewType] = useState<'asset' | 'liability'>('asset')
+  const [newKind, setNewKind] = useState<Kind>('asset')
   const [newOpeningBalance, setNewOpeningBalance] = useState('')
   const [newCurrency, setNewCurrency] = useState<typeof SUPPORTED_CURRENCIES[number]>('INR')
   const [matchHints, setMatchHints] = useState('')
@@ -98,7 +113,7 @@ function AccountsPageInner() {
       op_type: 'create',
       payload: {
         name: newName.trim(),
-        type: newType,
+        ...kindFields(newKind),
         opening_balance: openingBalanceMinor,
         currency: newCurrency,
         icon: null,
@@ -109,7 +124,7 @@ function AccountsPageInner() {
     await applyLocalOp(op)
     setNewName('')
     setNewOpeningBalance('')
-    setNewType('asset')
+    setNewKind('asset')
     setNewCurrency('INR')
     setMatchHints('')
     pushPullOnce({ userId }).catch(err => console.error('sync', err))
@@ -212,13 +227,12 @@ function AccountsPageInner() {
           <FormField label="Type" htmlFor="acc-type">
             <NativeSelect
               id="acc-type"
-              value={newType}
-              onChange={e => setNewType(e.target.value as 'asset' | 'liability')}
+              value={newKind}
+              onChange={e => setNewKind(e.target.value as Kind)}
               className={SELECT_CLASS}
               aria-label="Account type"
             >
-              <NativeSelectOption value="asset">{TYPE_WORD.asset}</NativeSelectOption>
-              <NativeSelectOption value="liability">{TYPE_WORD.liability}</NativeSelectOption>
+              <KindOptions />
             </NativeSelect>
           </FormField>
           <FormField label="Currency" htmlFor="acc-currency">
@@ -235,7 +249,7 @@ function AccountsPageInner() {
             </NativeSelect>
           </FormField>
         </div>
-        <FormField label={newType === 'liability' ? 'Owed when you started' : 'Opening balance'} htmlFor="acc-opening">
+        <FormField label={STARTING_WORD[newKind]} htmlFor="acc-opening">
           <Input
             id="acc-opening"
             value={newOpeningBalance}
@@ -243,7 +257,7 @@ function AccountsPageInner() {
             placeholder="0"
             type="text"
             inputMode="decimal"
-            aria-label={newType === 'liability' ? 'Owed when you started' : 'Opening balance'}
+            aria-label={STARTING_WORD[newKind]}
           />
         </FormField>
         <FormField
@@ -287,7 +301,7 @@ function AccountRowItem({
   const [editName, setEditName] = useState('')
   const [editOpeningBalance, setEditOpeningBalance] = useState('')
   const [editMatchHints, setEditMatchHints] = useState('')
-  const [editType, setEditType] = useState<AccountRow['type']>(account.type)
+  const [editKind, setEditKind] = useState<Kind>(kindOf(account))
   const [menuOpen, setMenuOpen] = useState(false)
 
   function startEdit(a: AccountRow) {
@@ -295,7 +309,7 @@ function AccountRowItem({
     setEditName(a.name)
     setEditOpeningBalance(formatMajor(a.opening_balance, a.currency))
     setEditMatchHints(a.match_hints ?? '')
-    setEditType(a.type)
+    setEditKind(kindOf(a))
   }
 
   async function saveEdit(id: string) {
@@ -311,8 +325,9 @@ function AccountRowItem({
       match_hints: editMatchHints.trim() || null,
       // A card saved as a bank account by mistake can be switched; its entries stay
       // and its balance is worked out again (spending raises what a card owes).
-      // Sent only when changed, so a stale form elsewhere can't undo a switch.
-      ...(editType !== account.type ? { type: editType } : {}),
+      // Each part sent only when changed, so a stale form elsewhere can't undo a switch.
+      ...(kindFields(editKind).type !== account.type ? { type: kindFields(editKind).type } : {}),
+      ...(kindFields(editKind).liability_kind !== (account.liability_kind === 'loan' ? 'loan' : null) ? { liability_kind: kindFields(editKind).liability_kind } : {}),
     })
     setEditingId(null)
   }
@@ -335,18 +350,19 @@ function AccountRowItem({
           label="Type"
           htmlFor={`${fid}-type`}
           // Always mounted, so a screen reader hears the hint when the type changes.
-          hint={<span id={`${fid}-type-hint`} aria-live="polite">{editType !== account.type
-            ? editType === 'liability'
+          hint={<span id={`${fid}-type-hint`} aria-live="polite">{editKind !== kindOf(account)
+            ? editKind === 'card'
               ? 'Spending on it will raise what you owe, and payments will lower it. Its entries stay as they are. Check what you owed when you started, below.'
-              : 'Money in will raise its balance and spending will lower it. Its entries stay as they are. Check its opening balance, below.'
+              : editKind === 'loan'
+                ? 'Its EMIs will count as spending and lower what is left on it. Its entries stay as they are. Check what was left to pay when you started, below.'
+                : 'Money in will raise its balance and spending will lower it. Its entries stay as they are. Check its opening balance, below.'
             : ''}</span>}
         >
-          <NativeSelect id={`${fid}-type`} aria-describedby={`${fid}-type-hint`} className={SELECT_CLASS} value={editType} onChange={e => setEditType(e.target.value as AccountRow['type'])}>
-            <NativeSelectOption value="asset">{TYPE_WORD.asset}</NativeSelectOption>
-            <NativeSelectOption value="liability">{TYPE_WORD.liability}</NativeSelectOption>
+          <NativeSelect id={`${fid}-type`} aria-describedby={`${fid}-type-hint`} className={SELECT_CLASS} value={editKind} onChange={e => setEditKind(e.target.value as Kind)}>
+            <KindOptions />
           </NativeSelect>
         </FormField>
-        <FormField label={editType === 'liability' ? 'Owed when you started' : 'Opening balance'} htmlFor={`${fid}-opening`}>
+        <FormField label={STARTING_WORD[editKind]} htmlFor={`${fid}-opening`}>
           <Input
             id={`${fid}-opening`}
             value={editOpeningBalance}
@@ -354,7 +370,7 @@ function AccountRowItem({
             placeholder="0"
             type="text"
             inputMode="decimal"
-            aria-label={editType === 'liability' ? 'Owed when you started' : 'Opening balance'}
+            aria-label={STARTING_WORD[editKind]}
           />
         </FormField>
         <FormField label="Auto-match hints" htmlFor={`${fid}-hints`}>
@@ -376,7 +392,7 @@ function AccountRowItem({
   }
 
   // One line for name + figure, one muted line for what the figure is; actions stay compact.
-  const meta = [TYPE_WORD[account.type], account.type === 'liability' ? 'owed when you started' : 'opening balance', account.match_hints ? `matches ${account.match_hints}` : null]
+  const meta = [KIND_WORD[kindOf(account)], STARTING_WORD[kindOf(account)].toLowerCase(), account.match_hints ? `matches ${account.match_hints}` : null]
     .filter(Boolean)
     .join(', ')
 
@@ -429,7 +445,7 @@ function ArchivedSection({
           <li key={a.id} className="flex min-h-[60px] items-center justify-between gap-3 border-b border-border py-2">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="truncate text-[15px] font-medium">{a.name}</p>
-              <p className="text-[13px] text-muted-foreground">{TYPE_WORD[a.type]}</p>
+              <p className="text-[13px] text-muted-foreground">{KIND_WORD[kindOf(a)]}</p>
             </div>
             <Button variant="link" className="shrink-0 px-1" onClick={() => onRestore(a.id)} aria-label={`Restore ${a.name}`}>Restore</Button>
           </li>

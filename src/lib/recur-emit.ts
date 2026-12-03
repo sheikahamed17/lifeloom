@@ -10,6 +10,7 @@ export type RecurTemplate = {
   from_account_id?: string | null
   to_account_id?: string | null
   account_id?: string | null
+  repays_loan_id?: string | null
 }
 
 /**
@@ -58,6 +59,7 @@ export function buildRecurOp(tpl: RecurTemplate, ruleId: string, nextDue: string
       source: 'recurring',
       recurring_rule_id: ruleId,
       account_id: tpl.account_id ?? null,
+      repays_loan_id: tpl.repays_loan_id ?? null,
     },
   }
 }

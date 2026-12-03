@@ -1,3 +1,4 @@
+import { fillFromAlert, pickTwin, twinWindow, type TwinLike } from '@/lib/recur-twin'
 import { NextResponse } from 'next/server'
 import { getCloudflareContext } from '@opennextjs/cloudflare'
 import type { D1Database } from '@cloudflare/workers-types'
@@ -108,6 +109,43 @@ export async function POST(req: Request) {
   const opId = await smsOpId(userId, text)
   const dup = await db.selectFrom('op_log').where('id', '=', opId).select('id').executeTakeFirst()
   if (dup) return NextResponse.json({ ok: true, added: false })
+
+  // The same payment a recurring rule already recorded (an EMI, rent): the alert
+  // fills in that entry instead of adding a second one. Best-effort: a failed
+  // lookup just adds the entry as before.
+  try {
+    const win = twinWindow(payload.occurred_at)
+    const candidates = await db.selectFrom('money_entries')
+      .where('user_id', '=', userId).where('deleted_at', 'is', null)
+      .where('source', '=', 'recurring').where('raw_input', 'is', null)
+      .where('direction', '=', payload.direction).where('amount', '=', payload.amount).where('currency', '=', payload.currency)
+      .where('occurred_at', '>=', win.from).where('occurred_at', '<=', win.to)
+      .select(['id', 'amount', 'currency', 'direction', 'occurred_at', 'account_id', 'merchant', 'category_id', 'deleted_at'])
+      .execute()
+    const twin = pickTwin(candidates as unknown as (TwinLike & { merchant: string | null; category_id: string | null })[], payload)
+    if (twin) {
+      const fill: Op = {
+        id: opId,   // the alert's own id, so a resend is still caught by the check above
+        hlc: serverHlcFor(new Date().toISOString()),   // fresh: the parse above can take seconds
+        device_id: 'sms-ingest',
+        user_id: userId,
+        entity_kind: 'money',
+        entity_id: twin.id,
+        op_type: 'update',
+        payload: fillFromAlert(twin, { raw_input: payload.raw_input ?? text, merchant: payload.merchant, account_id: payload.account_id, category_id: payload.category_id }),
+        schema_version: 1,
+      }
+      await db.insertInto('op_log').values({
+        id: fill.id, user_id: fill.user_id, hlc: fill.hlc, device_id: fill.device_id,
+        entity_kind: fill.entity_kind, entity_id: fill.entity_id, op_type: fill.op_type,
+        payload: JSON.stringify(fill.payload), schema_version: fill.schema_version, applied_at: Date.now(),
+      }).onConflict(oc => oc.column('id').doNothing()).execute()
+      try { await materializeRow(db, fill, userId) } catch (err) { console.error('sms-ingest twin materialize failed', err) }
+      return NextResponse.json({ ok: true, added: false, matched: true })
+    }
+  } catch (err) {
+    console.warn('sms-ingest twin check skipped', err)
+  }
 
   const op: Op = {
     id: opId,

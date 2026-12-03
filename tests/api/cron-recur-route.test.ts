@@ -21,6 +21,8 @@ const dueRules = [
 ]
 
 const inserts: unknown[] = []
+// Entries already imported from email/SMS, for the twin check (filtered by the route's where() calls).
+let moneyRows: Record<string, unknown>[] = []
 const updates: unknown[] = []
 
 // Toggleable: when true, op_log existence check returns a row (simulating
@@ -49,6 +51,17 @@ const fakeDb = {
           }),
         }),
       }
+    }
+    if (table === 'money_entries') {
+      const conds: Array<[string, string, unknown]> = []
+      const chain: { where: (c: string, o: string, v: unknown) => typeof chain; select: () => typeof chain; execute: () => Promise<Record<string, unknown>[]> } = {
+        where: (c: string, o: string, v: unknown) => { conds.push([c, o, v]); return chain },
+        select: () => chain,
+        execute: async () => moneyRows.filter(r => conds.every(([c, o, v]) =>
+          o === '=' ? r[c] === v : o === 'is' ? r[c] == null : o === 'in' ? (v as unknown[]).includes(r[c])
+          : o === '>=' ? String(r[c]) >= String(v) : o === '<=' ? String(r[c]) <= String(v) : true)),
+      }
+      return chain
     }
     // For op_log queries
     return {
@@ -94,6 +107,7 @@ describe('/api/cron/recur', () => {
     inserts.length = 0
     updates.length = 0
     materialized.length = 0
+    moneyRows = []
     opLogExists = false
   })
 
@@ -121,6 +135,19 @@ describe('/api/cron/recur', () => {
     expect(adv?.payload).toMatchObject({ occurrences_so_far: expect.any(Number), is_active: 1 })
     const advRow = inserts.find(i => (i as { table: string; v: { id: string } }).table === 'op_log' && (i as { v: { id: string } }).v.id.startsWith('recur-adv-rule-1-'))
     expect(advRow).toBeTruthy()
+  })
+
+  it('a due payment already imported from a bank alert is linked to the rule instead of added again', async () => {
+    moneyRows = [{ id: 'imp-1', user_id: 'u1', source: 'email', recurring_rule_id: null, direction: 'out', amount: 2500000, currency: 'INR', occurred_at: '2026-06-02T09:00:00.000Z', account_id: 'bank', category_id: null, repays_loan_id: null, description: null, deleted_at: null }]
+    await POST(cronReq())
+    const link = inserts.find(i => (i as { table: string; v: { entity_id: string } }).table === 'op_log' && (i as { v: { entity_id: string } }).v.entity_id === 'imp-1') as { v: { id: string; op_type: string; payload: string } } | undefined
+    expect(link?.v.op_type).toBe('update')
+    expect(link?.v.id).toBe('recur-rule-1-2026-06-01T00:00:00.000Z')
+    expect(JSON.parse(link!.v.payload)).toEqual({ recurring_rule_id: 'rule-1', category_id: 'cat-rent', description: 'rent' })
+    // June is that entry; the later months, which no alert matched, are added as usual.
+    const created = inserts.filter(i => (i as { table: string }).table === 'money_entries') as { v: { occurred_at: string } }[]
+    expect(created.some(c => c.v.occurred_at === '2026-06-01T00:00:00.000Z')).toBe(false)
+    expect(created.some(c => c.v.occurred_at === '2026-07-01T00:00:00.000Z')).toBe(true)
   })
 
   it('is idempotent: if the op_log already has the recur op id, emit nothing', async () => {

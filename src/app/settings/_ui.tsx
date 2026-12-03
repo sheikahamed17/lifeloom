@@ -28,7 +28,7 @@ export function FormField({
     <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
       <Label htmlFor={htmlFor} className={LABEL_CLASS}>{label}</Label>
       {children}
-      {hint && <p className="pt-0.5 text-[13px] text-muted-foreground">{hint}</p>}
+      {hint && <p id={`${htmlFor}-hint`} className="pt-0.5 text-[13px] text-muted-foreground">{hint}</p>}
     </div>
   )
 }

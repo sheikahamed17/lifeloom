@@ -37,3 +37,19 @@ export function parseAmountFor(text: string, currency: string): number | null {
   if (hundredths === null) return null
   return Math.round((hundredths * minorPerMajor(currency)) / 100)
 }
+
+/**
+ * A typed amount that may be negative ("-500" or "−500"): a card in credit, an
+ * overdrawn account. Minor units, or null when it isn't a number.
+ */
+export function parseSignedAmountFor(text: string, currency: string): number | null {
+  const t = text.trim()
+  const negative = /^[-−]/.test(t)
+  const minor = parseAmountFor(negative ? t.slice(1) : t, currency)
+  return minor === null ? null : negative ? -minor : minor
+}
+
+/** An amount as plain editable text with its sign and no grouping ("-12516.92"), so it reads back exactly. */
+export function editableAmount(minor: number, currency: string): string {
+  return String(minor / minorPerMajor(currency))
+}

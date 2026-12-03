@@ -121,6 +121,7 @@ export interface RecurringRuleTable {
   to_account_id: string | null
   account_id: string | null
   repays_loan_id: string | null
+  limit_hold: number | null
   field_hlcs: string
   deleted_at: string | null
   created_at: string
@@ -273,6 +274,8 @@ export interface AccountsTable {
   match_hints: string | null
   is_default: number
   liability_kind: 'card' | 'loan' | null
+  credit_limit: number | null
+  limit_shared_with: string | null
   field_hlcs: string          // JSON Record<string,string>
   deleted_at: string | null
   created_at: string

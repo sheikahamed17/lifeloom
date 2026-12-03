@@ -19,7 +19,7 @@ import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import { planAccountBackfill } from '@/lib/account-match'
 import { tagEntries } from '@/lib/account-autotag'
 import { defaultToggleUpdates, pickDefaultAccountId } from '@/lib/default-account'
-import { editableAmount, formatMinor, parseSignedAmountFor } from '@/lib/currency'
+import { currencySymbol, editableAmount, formatMinor, parseAmountFor, parseSignedAmountFor } from '@/lib/currency'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,6 +53,70 @@ const TODAY_HINT: Record<Kind, string> = {
   loan: 'What your lender says is left to pay now. Its EMIs move it from there.',
 }
 
+/**
+ * A card's credit limit: its own, or the limit of another card it shares (two cards
+ * from one bank often share one). Cards & debts shows what is left of it.
+ */
+function LimitFields({ idPrefix, limit, setLimit, shareId, setShareId, holders, currency, sharedBy = [], error = false }: {
+  idPrefix: string
+  limit: string
+  setLimit: (v: string) => void
+  shareId: string
+  setShareId: (v: string) => void
+  holders: { id: string; name: string }[]
+  currency: string
+  /** Cards that share this card's limit: it carries the limit, so it can't share another's. */
+  sharedBy?: string[]
+  error?: boolean
+}) {
+  const hintId = `${idPrefix}-limit-hint`
+  const errId = `${idPrefix}-limit-err`
+  return (
+    <>
+      {holders.length > 0 && sharedBy.length === 0 && (
+        <FormField label="Credit limit" htmlFor={`${idPrefix}-share`}>
+          <NativeSelect id={`${idPrefix}-share`} className={SELECT_CLASS} value={shareId} onChange={e => setShareId(e.target.value)}>
+            <NativeSelectOption value="">Its own limit</NativeSelectOption>
+            {holders.map(h => <NativeSelectOption key={h.id} value={h.id}>Shares {h.name}’s limit</NativeSelectOption>)}
+          </NativeSelect>
+        </FormField>
+      )}
+      {!shareId && (
+        <FormField
+          label={`${holders.length > 0 && sharedBy.length === 0 ? 'Limit amount' : 'Credit limit'} (${currencySymbol(currency)})`}
+          htmlFor={`${idPrefix}-limit`}
+          hint={sharedBy.length > 0
+            ? `${sharedBy.join(', ')} ${sharedBy.length === 1 ? 'shares' : 'share'} this card’s limit.`
+            : 'Optional. For two cards that share one limit, set it here and choose “Shares …” on the other card.'}
+        >
+          <Input
+            id={`${idPrefix}-limit`}
+            value={limit}
+            onChange={e => setLimit(e.target.value)}
+            placeholder="79,000"
+            inputMode="decimal"
+            aria-invalid={error || undefined}
+            aria-describedby={error ? `${hintId} ${errId}` : hintId}
+          />
+          {error && <p id={errId} role="alert" className="pt-1 text-[13px] font-medium text-warning">Type a number, like 79,000, or leave it blank.</p>}
+        </FormField>
+      )}
+    </>
+  )
+}
+
+/** The cards another card can share a limit with: live cards in the same currency that carry their own. */
+const limitHolders = (accounts: AccountRow[], selfId: string | null, currency: string) =>
+  accounts.filter(a => kindOf(a) === 'card' && a.id !== selfId && !a.limit_shared_with && !!a.credit_limit && a.currency === currency)
+
+/** The typed limit in minor units, null when blank; undefined when it isn't a number. */
+function parseLimit(text: string, currency: string): number | null | undefined {
+  const t = text.replace(/[₹$€£¥\s]/g, '')
+  if (!t) return null
+  const v = parseAmountFor(t, currency)
+  return v === null ? undefined : v
+}
+
 function KindOptions() {
   return (
     <>
@@ -80,6 +144,9 @@ function AccountsPageInner() {
   const [newOpeningBalance, setNewOpeningBalance] = useState('')
   const [newCurrency, setNewCurrency] = useState<typeof SUPPORTED_CURRENCIES[number]>('INR')
   const [matchHints, setMatchHints] = useState('')
+  const [newLimit, setNewLimit] = useState('')
+  const [newShare, setNewShare] = useState('')
+  const [newLimitError, setNewLimitError] = useState(false)
 
   useEffect(() => {
     authClient.getSession().then(res => {
@@ -138,6 +205,7 @@ function AccountsPageInner() {
 
   async function addAccount() {
     if (!userId || !newName.trim() || !newOpeningBalance.trim()) return
+    if (newKind === 'card' && !newShare && parseLimit(newLimit, newCurrency) === undefined) return setNewLimitError(true)
     // A new account has no entries yet, so today's figure is its opening balance.
     const openingBalanceMinor = parseSignedAmountFor(newOpeningBalance, newCurrency)
     if (openingBalanceMinor === null) return
@@ -153,6 +221,7 @@ function AccountsPageInner() {
         currency: newCurrency,
         icon: null,
         match_hints: matchHints.trim() || null,
+        ...(newKind === 'card' ? { credit_limit: newShare ? null : parseLimit(newLimit, newCurrency) ?? null, limit_shared_with: newShare || null } : {}),
       },
       user_id: userId,
     })
@@ -162,6 +231,8 @@ function AccountsPageInner() {
     setNewKind('asset')
     setNewCurrency('INR')
     setMatchHints('')
+    setNewLimit('')
+    setNewShare('')
     pushPullOnce({ userId }).catch(err => console.error('sync', err))
   }
 
@@ -215,6 +286,8 @@ function AccountsPageInner() {
               onArchive={archiveAccount}
               onUpdate={updateAccount}
               balances={balances}
+              holders={limitHolders(accounts, a.id, a.currency)}
+              sharedBy={accounts.filter(o => o.limit_shared_with === a.id).map(o => o.name)}
             />
           ))}
         </ul>
@@ -297,6 +370,9 @@ function AccountsPageInner() {
             aria-describedby="acc-opening-hint"
           />
         </FormField>
+        {newKind === 'card' && (
+          <LimitFields idPrefix="acc" limit={newLimit} setLimit={v => { setNewLimit(v); setNewLimitError(false) }} shareId={newShare} setShareId={setNewShare} holders={limitHolders(accounts, null, newCurrency)} currency={newCurrency} error={newLimitError} />
+        )}
         <FormField
           label="Auto-match hints"
           htmlFor="acc-hints"
@@ -323,6 +399,8 @@ function AccountsPageInner() {
 
 function AccountRowItem({
   balances,
+  holders,
+  sharedBy,
   account,
   isDefault,
   onToggleDefault,
@@ -335,6 +413,8 @@ function AccountRowItem({
   onArchive: (id: string) => void
   onUpdate: (id: string, payload: Record<string, string | number | null>) => void
   balances: { today: (a: AccountLike) => number; openingFor: (a: AccountLike & { liability_kind?: 'card' | 'loan' | null }, target: number) => number }
+  holders: AccountRow[]
+  sharedBy: string[]
 }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
@@ -342,6 +422,9 @@ function AccountRowItem({
   const [todayAtStart, setTodayAtStart] = useState('')
   const [todayError, setTodayError] = useState(false)
   const [editMatchHints, setEditMatchHints] = useState('')
+  const [editLimit, setEditLimit] = useState('')
+  const [editShare, setEditShare] = useState('')
+  const [limitError, setLimitError] = useState(false)
   const [editKind, setEditKind] = useState<Kind>(kindOf(account))
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -352,12 +435,16 @@ function AccountRowItem({
     setEditOpeningBalance(today)
     setTodayAtStart(today)
     setEditMatchHints(a.match_hints ?? '')
+    setEditLimit(a.credit_limit ? editableAmount(a.credit_limit, a.currency) : '')
+    setEditShare(a.limit_shared_with ?? '')
+    setLimitError(false)
     setEditKind(kindOf(a))
   }
 
   async function saveEdit(id: string) {
     const trimmed = editName.trim()
     if (!trimmed) return
+    if (editKind === 'card' && !editShare && parseLimit(editLimit, account.currency) === undefined) return setLimitError(true)
     const target = parseSignedAmountFor(editOpeningBalance, account.currency)
     if (target === null) return setTodayError(true)
     // The figure on screen is the one saved: worked out again when it was changed, or
@@ -371,6 +458,16 @@ function AccountRowItem({
       // Sent only when it moved, so a name-only edit can't undo a figure set elsewhere.
       ...(openingBalanceMinor !== account.opening_balance ? { opening_balance: openingBalanceMinor } : {}),
       match_hints: editMatchHints.trim() || null,
+      // The limit, sent only when it changed (a card that stops being one keeps it, unused).
+      ...(() => {
+        if (editKind !== 'card') return {}
+        const limit = editShare ? null : parseLimit(editLimit, account.currency) ?? null
+        const share = editShare || null
+        return {
+          ...(limit !== (account.credit_limit ?? null) ? { credit_limit: limit } : {}),
+          ...(share !== (account.limit_shared_with ?? null) ? { limit_shared_with: share } : {}),
+        }
+      })(),
       // A card saved as a bank account by mistake can be switched; its entries stay
       // and its balance is worked out again (spending raises what a card owes).
       // Each part sent only when changed, so a stale form elsewhere can't undo a switch.
@@ -424,6 +521,21 @@ function AccountRowItem({
           />
           {todayError && <p id={`${fid}-opening-err`} role="alert" className="pt-1 text-[13px] font-medium text-warning">Type a number, like 12,575 or -500.</p>}
         </FormField>
+        {editKind === 'card' && (
+          <LimitFields
+            idPrefix={fid}
+            limit={editLimit}
+            setLimit={v => { setEditLimit(v); setLimitError(false) }}
+            shareId={editShare}
+            setShareId={setEditShare}
+            holders={account.limit_shared_with && !holders.some(h => h.id === account.limit_shared_with)
+              ? [...holders, { id: account.limit_shared_with, name: 'a card that no longer carries a limit' }]
+              : holders}
+            currency={account.currency}
+            sharedBy={sharedBy}
+            error={limitError}
+          />
+        )}
         <FormField label="Auto-match hints" htmlFor={`${fid}-hints`}>
           <Input
             id={`${fid}-hints`}

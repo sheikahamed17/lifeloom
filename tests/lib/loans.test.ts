@@ -103,7 +103,8 @@ describe('instalment plans on a card', () => {
       { ...plan, id: 'r-gone', deleted_at: '2026-12-01T00:00:00.000Z' },
     ]
     const plans = instalmentPlans([plan, ...others], 'card')
-    expect(plans).toEqual([{ rule: plan, left: 5, lastDue: '2027-04-13T06:30:00.000Z' }])
+    expect(plans).toEqual([{ rule: plan, left: 5, lastDue: '2027-04-13T06:30:00.000Z', paused: false }])
+    expect(instalmentPlans([{ ...plan, is_active: 0 }], 'card')[0].paused).toBe(true)
   })
 })
 
@@ -129,7 +130,7 @@ describe('instalmentRulePayload', () => {
       amount: 196800, currency: 'INR', direction: 'out', category_id: 'cat-emi', description: 'AirPods',
       period: 'monthly', interval_count: 1, anchor_at: '2026-12-13T06:30:00.000Z', next_due_at: '2026-12-13T06:30:00.000Z',
       end_condition_kind: 'count', end_count: 5, end_until: null, occurrences_so_far: 0, is_active: 1,
-      account_id: 'card', repays_loan_id: null,
+      account_id: 'card', repays_loan_id: null, limit_hold: null,
     })
   })
 

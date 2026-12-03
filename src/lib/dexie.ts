@@ -93,6 +93,7 @@ export type RecurringRuleRow = {
   to_account_id?: string | null     // transfer rule: destination account
   account_id?: string | null        // money rule: the account each entry is on
   repays_loan_id?: string | null    // money rule: each entry pays down this loan
+  limit_hold?: number | null        // instalment plan: what it holds on the card's limit
   field_hlcs: Record<string, string>
   deleted_at: string | null
   created_at: string
@@ -198,6 +199,8 @@ export type AccountRow = {
   match_hints: string | null
   is_default?: number             // 0/1; absent on accounts created before migration 0027
   liability_kind?: 'card' | 'loan' | null   // a liability is a card unless 'loan' (migration 0037)
+  credit_limit?: number | null              // a card's limit, minor units (migration 0038)
+  limit_shared_with?: string | null         // the card whose limit this card shares
   field_hlcs: Record<string, string>
   deleted_at: string | null
   created_at: string

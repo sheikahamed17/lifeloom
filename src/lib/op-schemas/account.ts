@@ -11,6 +11,8 @@ export const AccountPayloadSchema = z.object({
   match_hints: z.string().max(200).nullable().optional(),
   is_default: z.literal(0).or(z.literal(1)).optional(),   // never null: NOT NULL DEFAULT 0 column
   liability_kind: z.enum(['card', 'loan']).nullable().optional(),   // a liability is a card unless 'loan'
+  credit_limit: z.number().int().nonnegative().nullable().optional(),   // minor units
+  limit_shared_with: z.string().min(1).nullable().optional(),         // the card whose limit this one shares
 })
 
 export type AccountPayload = z.infer<typeof AccountPayloadSchema>

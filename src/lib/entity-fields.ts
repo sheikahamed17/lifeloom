@@ -14,6 +14,7 @@ export const RECURRING_FIELDS = [
   'from_account_id', 'to_account_id',   // set → this rule recurs a TRANSFER, not a money entry
   'account_id',                         // a money rule's entries go on this account
   'repays_loan_id',                     // ...and pay down this loan
+  'limit_hold',                         // an instalment plan: what it holds on the card's limit
 ] as const
 
 export const CATEGORY_FIELDS = [
@@ -41,6 +42,7 @@ export const INSIGHT_FIELDS = [
 export const ACCOUNT_FIELDS = [
   'name', 'type', 'opening_balance', 'currency', 'icon', 'is_archived', 'match_hints', 'is_default',
   'liability_kind',   // 'loan' | 'card' | null (card)
+  'credit_limit', 'limit_shared_with',   // a card's limit, or the card whose limit it shares
 ] as const
 
 export const GOAL_FIELDS = [

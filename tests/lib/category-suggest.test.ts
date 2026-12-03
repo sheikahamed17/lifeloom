@@ -111,7 +111,7 @@ describe('reviewRows', () => {
 
   it('keeps entries that need more than a category, and ones the caller keeps apart, on their own', () => {
     const a = fresh('INDBAZAAR', 21), b = fresh('INDBAZAAR', 20), c = fresh('INDBAZAAR', 19)
-    const items = [item(a, { cardLast4: '5872' }), item(b), item(c)]
+    const items = [item(a, { cardLast4: '4417' }), item(b), item(c)]
     const suggest = categorySuggester([...history, a, b, c], CATS)
     const rows = reviewRows(items, suggest, i => i.entry.id === b.id)
     expect(rows.map(r => r.kind)).toEqual(['item', 'item', 'item'])
@@ -130,7 +130,7 @@ describe('reviewRows', () => {
 
   it('does not suggest for an entry that already has its category', () => {
     const a = fresh('INDBAZAAR', 21)
-    const rows = reviewRows([item(a, { needsCategory: false, cardLast4: '5872' })], categorySuggester([...history, a], CATS))
+    const rows = reviewRows([item(a, { needsCategory: false, cardLast4: '4417' })], categorySuggester([...history, a], CATS))
     expect(rows).toEqual([{ kind: 'item', item: expect.anything(), suggestion: null }])
   })
 })

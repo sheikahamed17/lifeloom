@@ -4,7 +4,7 @@ import type { AccountLike } from '@/lib/accounts'
 import type { MoneyEntryRow } from '@/lib/dexie'
 import { makePeriodCalendar, periodKeyer } from '@/lib/money-period'
 
-const card: AccountLike = { id: 'card1', name: 'Tata Neu', type: 'liability', opening_balance: 0, currency: 'INR', icon: null }
+const card: AccountLike = { id: 'card1', name: 'Travel', type: 'liability', opening_balance: 0, currency: 'INR', icon: null }
 const NOW = '2026-09-15T12:00:00Z'
 const TZ = 'Asia/Kolkata'
 const identity = (e: MoneyEntryRow) => e.amount

@@ -21,36 +21,36 @@ const acc = (over: Partial<MatchableAccount> & { id: string }): MatchableAccount
 describe('extractAlertIdentifiers', () => {
   // Real-world HDFC / Indian bank alert shapes.
   it.each([
-    ['Rs.475.00 spent on your HDFC Bank Credit Card ending 5872 at CRUNCHYROLL on 01-08-26', ['5872']],
-    ['Your Crunchyroll bill via E-mandate has been successfully paid using your HDFC Bank Credit Card ending 5872. Amount: INR 475.00', ['5872']],
+    ['Rs.475.00 spent on your HDFC Bank Credit Card ending 4417 at CRUNCHYROLL on 01-08-26', ['4417']],
+    ['Your Crunchyroll bill via E-mandate has been successfully paid using your HDFC Bank Credit Card ending 4417. Amount: INR 475.00', ['4417']],
     ['Sent Rs.500 From HDFC Bank A/C x1234 To AMAZON On 03-08 UPI Ref 401234567890', ['1234']],
     ['Rs.2,000.00 credited to your A/C XX1234 by salary', ['1234']],
     ['Thank you for using your HDFC Bank Debit Card ending in 9876 for Rs 250', ['9876']],
     ['Rs.1500 debited from A/c **1234 on 14-10-26', ['1234']],
     ['Your A/c XXXXXXXX1234 is debited for INR 300.00', ['1234']],
     ['Spent Rs 500 on HDFC Card XX5678', ['5678']],
-    ['Card no. XX5872 used for INR 99', ['5872']],
+    ['Card no. XX4417 used for INR 99', ['4417']],
     ['Debited from account ...4321 Rs 10', ['4321']],
     ['Paid from Account 4321 via NEFT', ['4321']],
     ['A/c no. 1234 credited with Rs 5', ['1234']],
-    ['Txn on card •5872 of Rs 12', ['5872']],
+    ['Txn on card •4417 of Rs 12', ['4417']],
     ['Masked A/c XX501234 debited', ['1234']],
   ])('%s', (text, expected) => {
     expect(extractAlertIdentifiers(text)).toEqual(expected);
   });
 
   it('ignores amounts, refs, dates and years', () => {
-    expect(extractAlertIdentifiers('Rs 5872.00 spent at SHOP on 2026-10-14')).toEqual([]);
-    expect(extractAlertIdentifiers('INR 5872 paid. UPI Ref 401258721234')).toEqual([]);
-    expect(extractAlertIdentifiers('Rs.15872 debited')).toEqual([]);
+    expect(extractAlertIdentifiers('Rs 4417.00 spent at SHOP on 2026-10-14')).toEqual([]);
+    expect(extractAlertIdentifiers('INR 4417 paid. UPI Ref 401244171234')).toEqual([]);
+    expect(extractAlertIdentifiers('Rs.14417 debited')).toEqual([]);
   });
 
   it('does not treat a word ending in x as a mask', () => {
-    expect(extractAlertIdentifiers('Spent at max 5872 store')).toEqual([]);
+    expect(extractAlertIdentifiers('Spent at max 4417 store')).toEqual([]);
   });
 
   it('returns each identifier once, in order', () => {
-    expect(extractAlertIdentifiers('From A/C x1234 to card ending 5872, A/C x1234')).toEqual(['1234', '5872']);
+    expect(extractAlertIdentifiers('From A/C x1234 to card ending 4417, A/C x1234')).toEqual(['1234', '4417']);
   });
 
   it('never extracts an identifier from a bare amount (property)', () => {
@@ -76,7 +76,7 @@ describe('extractAlertIdentifiers', () => {
 
 describe('accountTokens', () => {
   it('takes standalone 4-digit groups from the name as digit tokens', () => {
-    expect(accountTokens(acc({ id: 'a', name: 'Tata Neo 5872' }))).toEqual({ digits: ['5872'], keywords: [] });
+    expect(accountTokens(acc({ id: 'a', name: 'Travel 4417' }))).toEqual({ digits: ['4417'], keywords: [] });
   });
 
   it('ignores digit runs in the name that are not exactly 4 long', () => {
@@ -84,21 +84,21 @@ describe('accountTokens', () => {
   });
 
   it('splits hints into digit (last-4) and keyword tokens', () => {
-    expect(accountTokens(acc({ id: 'a', name: 'HDFC', match_hints: '1234, 4111111111119876\nTata Neo, 12, x' }))).toEqual({
+    expect(accountTokens(acc({ id: 'a', name: 'HDFC', match_hints: '1234, 4111111111119876\nTravel, 12, x' }))).toEqual({
       digits: ['1234', '9876'],
-      keywords: ['tata neo'],
+      keywords: ['travel'],
     });
   });
 
   it('dedupes name and hint digits', () => {
-    expect(accountTokens(acc({ id: 'a', name: 'Neo 5872', match_hints: '5872' })).digits).toEqual(['5872']);
+    expect(accountTokens(acc({ id: 'a', name: 'Travel 4417', match_hints: '4417' })).digits).toEqual(['4417']);
   });
 });
 
 describe('matchAccountFromText', () => {
   it('matches an account by the last-4 in its NAME (no hints needed)', () => {
-    const accounts = [acc({ id: 'neo', name: 'Tata Neo 5872' }), acc({ id: 'debit', name: 'HDFC Debit 1234' })];
-    expect(matchAccountFromText('Rs.475.00 spent on your HDFC Bank Credit Card ending 5872 at X', accounts)).toBe('neo');
+    const accounts = [acc({ id: 'neo', name: 'Travel 4417' }), acc({ id: 'debit', name: 'HDFC Debit 1234' })];
+    expect(matchAccountFromText('Rs.475.00 spent on your HDFC Bank Credit Card ending 4417 at X', accounts)).toBe('neo');
     expect(matchAccountFromText('Sent Rs.500 From HDFC Bank A/C x1234 To AMAZON', accounts)).toBe('debit');
   });
 
@@ -107,7 +107,7 @@ describe('matchAccountFromText', () => {
   });
 
   it('does NOT match a digit hint that only appears as an amount', () => {
-    expect(matchAccountFromText('Rs 5872.00 spent at SHOP', [acc({ id: 'neo', name: 'Tata Neo 5872' })])).toBeNull();
+    expect(matchAccountFromText('Rs 4417.00 spent at SHOP', [acc({ id: 'neo', name: 'Travel 4417' })])).toBeNull();
   });
 
   it('matches keyword hints case-insensitively', () => {
@@ -121,9 +121,9 @@ describe('matchAccountFromText', () => {
   it('prefers a digit match over a keyword match', () => {
     const accounts = [
       acc({ id: 'kw', match_hints: 'hdfc', created_at: '2024-01-01T00:00:00Z' }),
-      acc({ id: 'neo', name: 'Tata Neo 5872', created_at: '2025-01-01T00:00:00Z' }),
+      acc({ id: 'neo', name: 'Travel 4417', created_at: '2025-01-01T00:00:00Z' }),
     ];
-    expect(matchAccountFromText('HDFC Bank Credit Card ending 5872', accounts)).toBe('neo');
+    expect(matchAccountFromText('HDFC Bank Credit Card ending 4417', accounts)).toBe('neo');
   });
 
   it('returns null on a tie instead of guessing', () => {
@@ -132,8 +132,8 @@ describe('matchAccountFromText', () => {
   });
 
   it('returns null when two accounts claim the same last-4', () => {
-    const accounts = [acc({ id: 'a', name: 'Old 5872' }), acc({ id: 'b', match_hints: '5872' })];
-    expect(matchAccountFromText('Card ending 5872', accounts)).toBeNull();
+    const accounts = [acc({ id: 'a', name: 'Old 4417' }), acc({ id: 'b', match_hints: '4417' })];
+    expect(matchAccountFromText('Card ending 4417', accounts)).toBeNull();
   });
 
   it('skips archived accounts even if their hints match', () => {
@@ -172,32 +172,32 @@ describe('matchAccountFromText', () => {
 
 describe('addHintDigits', () => {
   it('appends to empty hints', () => {
-    expect(addHintDigits(null, '5872')).toBe('5872');
-    expect(addHintDigits('  ', '5872')).toBe('5872');
+    expect(addHintDigits(null, '4417')).toBe('4417');
+    expect(addHintDigits('  ', '4417')).toBe('4417');
   });
 
   it('appends with a comma separator', () => {
-    expect(addHintDigits('tata neo', '5872')).toBe('tata neo, 5872');
+    expect(addHintDigits('travel', '4417')).toBe('travel, 4417');
   });
 
   it('returns null when the digits are already present (no-op)', () => {
-    expect(addHintDigits('tata neo, 5872', '5872')).toBeNull();
+    expect(addHintDigits('travel, 4417', '4417')).toBeNull();
   });
 
   it('returns null when the result would exceed 200 chars', () => {
-    expect(addHintDigits('x'.repeat(196), '5872')).toBeNull();
+    expect(addHintDigits('x'.repeat(196), '4417')).toBeNull();
   });
 });
 
 describe('planAccountBackfill', () => {
   const entry = (over: Partial<BackfillableEntry> & { id: string }): BackfillableEntry => ({
     source: 'email',
-    raw_input: 'Rs.475.00 spent on your HDFC Bank Credit Card ending 5872',
+    raw_input: 'Rs.475.00 spent on your HDFC Bank Credit Card ending 4417',
     account_id: null,
     deleted_at: null,
     ...over,
   });
-  const accounts = [acc({ id: 'neo', name: 'Tata Neo 5872' })];
+  const accounts = [acc({ id: 'neo', name: 'Travel 4417' })];
 
   it('tags untagged sms/email entries whose raw text matches', () => {
     expect(planAccountBackfill([entry({ id: 'e1' }), entry({ id: 'e2', source: 'sms' })], accounts)).toEqual([

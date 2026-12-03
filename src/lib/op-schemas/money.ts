@@ -21,6 +21,7 @@ export const MoneyPayloadSchema = z.object({
   // Set → this entry is a repayment with that person (in: they paid you; out: you
   // gave their money back). Never income or spending; offsets what they owe.
   settles_person_id: z.string().min(1).nullable().optional(),
+  pays_account_id: z.string().min(1).nullable().optional(),
 })
 
 export type MoneyPayload = z.infer<typeof MoneyPayloadSchema>

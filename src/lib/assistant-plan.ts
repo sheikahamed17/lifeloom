@@ -1,6 +1,6 @@
 import { z } from '@/lib/z'
 import type { BudgetRow, MoneyEntryRow } from '@/lib/dexie'
-import { isRepayment, owedByPerson, owesAndHolds, recordedTwin, withYourShare, type ShareLike } from '@/lib/shares'
+import { isLeftOutOfSpend, isRepayment, owedByPerson, owesAndHolds, recordedTwin, withYourShare, type ShareLike } from '@/lib/shares'
 import { formatDay } from '@/lib/format'
 import { reviewQueue } from '@/lib/review-queue'
 import { yearMonthInTz } from '@/lib/budget-exec'
@@ -234,7 +234,7 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
   }
 
   function find(where: z.infer<typeof PlanWhereSchema>): string[] {
-    let list = [...working.values()].filter(e => !isRepayment(e) && e.direction === where.direction)
+    let list = [...working.values()].filter(e => !isLeftOutOfSpend(e) && e.direction === where.direction)
     if (where.period) {
       // "This month" from the model is a calendar month; in payday mode it means the payday month.
       const period = (ctx.months && paydayPeriodFor(where.period, ctx.months, ctx.tz, time(ctx.nowIso))) ?? where.period
@@ -352,7 +352,7 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
         // Spending counts every copy of the name, the way breakdowns merge same-name buckets.
         const sameName = new Set(ctx.categories.filter(c => c.kind === 'spend' && norm(c.name) === norm(cat.name)).map(c => c.id))
         const thisMonth = [...working.values()].filter(e =>
-          !isRepayment(e) && e.direction === 'out' && !!e.category_id && sameName.has(e.category_id) && periodOf(e.occurred_at) === month)
+          !isLeftOutOfSpend(e) && e.direction === 'out' && !!e.category_id && sameName.has(e.category_id) && periodOf(e.occurred_at) === month)
         const spent = spendTotal(thisMonth)
         const budget = ctx.budgets.find(b => !b.deleted_at && b.category_id === cat.id)
         const summary = budget

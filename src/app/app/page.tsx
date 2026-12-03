@@ -53,7 +53,7 @@ import { db, type MoneyEntryRow, type TaskRow, type LearningRow, type NoteRow } 
 import { moneyRowToDraft, taskRowToDraft, learningRowToDraft, noteRowToDraft } from '@/lib/entry-to-draft'
 import type { ShareDraftRow } from '@/lib/share-edit'
 import { applyShareRows } from '@/lib/share-apply'
-import { owedByPerson } from '@/lib/shares'
+import { isCardPayment, owedByPerson } from '@/lib/shares'
 import { usePeople } from '@/hooks/use-people'
 import { useAccounts } from '@/hooks/use-accounts'
 import { PlanAnswerCard } from '@/components/capture/plan-answer-card'
@@ -473,7 +473,10 @@ function AppPageInner() {
     }
     const op = await generateOp({ entity_kind, entity_id: id, op_type: 'update', payload, user_id: user.id })
     await applyLocalOp(op)
-    if (final.kind === 'money') await applyShareChanges(id, final.direction === 'out' ? (final.shared_with ?? []) : [])
+    // A card bill payment isn't spending, so nobody can owe a share of it (the card's purchases carry the shares).
+    if (final.kind === 'money' && !isCardPayment((await db.money_entries.get(id)) ?? {})) {
+      await applyShareChanges(id, final.direction === 'out' ? (final.shared_with ?? []) : [])
+    }
     setDraft(null); setEditId(null)
     announceSaved(savedLabel({ kind: 'edit' }), id)
     pushPullOnce({ userId: user.id }).catch(err => console.error('sync', err))

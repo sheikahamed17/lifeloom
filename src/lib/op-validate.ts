@@ -51,7 +51,7 @@ const RULES: Partial<Record<Op['entity_kind'], Record<string, Rule>>> = {
     period: { type: 'enum', values: ['daily', 'weekly', 'monthly', 'yearly'] },
   },
   budget: { amount: int(0), currency: CURRENCY },
-  account: { opening_balance: int(), currency: CURRENCY },   // a liability's opening balance is negative
+  account: { opening_balance: int(), currency: CURRENCY, type: { type: 'enum', values: ['asset', 'liability'] } },   // a liability's opening balance is what was owed (positive)
   goal: { target_amount: int(0), saved_amount: int(0), currency: CURRENCY },
   transfer: { amount: int(0), currency: CURRENCY, occurred_at: date() },
   expense_share: { amount: int(0), settled_at: date(true) },

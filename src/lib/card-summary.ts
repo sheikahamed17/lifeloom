@@ -6,7 +6,7 @@ export type CardPayment = { id: string; amount: number; occurred_at: string }
 export type CardSummary = {
   owed: number                    // account-currency minor units (from accountBalance)
   monthSpend: number              // this-month out-spend charged to this card (account currency)
-  recentPayments: CardPayment[]   // transfers INTO this card, most recent first, capped
+  recentPayments: CardPayment[]   // transfers into this card and bill payments marked for it, most recent first, capped
 }
 
 type TransferInput = TransferLike & { occurred_at?: string | null }
@@ -41,9 +41,15 @@ export function cardSummary(
     monthSpend += toAcct(e)
   }
 
-  const recentPayments = transfers
-    .filter(t => !t.deleted_at && t.to_account_id === account.id)
-    .map(t => ({ id: t.id, amount: t.amount, occurred_at: t.occurred_at ?? '' }))
+  const recentPayments = [
+    ...transfers
+      .filter(t => !t.deleted_at && t.to_account_id === account.id)
+      .map(t => ({ id: t.id, amount: t.amount, occurred_at: t.occurred_at ?? '' })),
+    // A bill paid from a bank and marked as this card's payment (the entry, not its ledger credit).
+    ...entries
+      .filter(e => !e.deleted_at && e.pays_account_id === account.id && e.direction === 'out')
+      .map(e => ({ id: e.id, amount: toAcct(e), occurred_at: e.occurred_at })),
+  ]
     .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
     .slice(0, paymentsCap)
 

@@ -3,6 +3,7 @@ export const MONEY_FIELDS = [
   'occurred_at', 'source', 'receipt_key', 'raw_input', 'recurring_rule_id',
   'merchant', 'tags', 'account_id', 'split_group_id', 'settles_person_id',
   'pays_account_id',   // a card bill payment: the card it paid
+  'repays_loan_id',    // a loan EMI: the loan it pays down
 ] as const
 
 export const RECURRING_FIELDS = [
@@ -12,6 +13,7 @@ export const RECURRING_FIELDS = [
   'occurrences_so_far', 'is_active',
   'from_account_id', 'to_account_id',   // set → this rule recurs a TRANSFER, not a money entry
   'account_id',                         // a money rule's entries go on this account
+  'repays_loan_id',                     // ...and pay down this loan
 ] as const
 
 export const CATEGORY_FIELDS = [
@@ -38,6 +40,7 @@ export const INSIGHT_FIELDS = [
 
 export const ACCOUNT_FIELDS = [
   'name', 'type', 'opening_balance', 'currency', 'icon', 'is_archived', 'match_hints', 'is_default',
+  'liability_kind',   // 'loan' | 'card' | null (card)
 ] as const
 
 export const GOAL_FIELDS = [

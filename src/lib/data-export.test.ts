@@ -286,7 +286,7 @@ describe('moneyEntriesToCsv', () => {
     const csv = moneyEntriesToCsv(rows)
     const lines = csv.split('\n')
 
-    expect(lines[0]).toBe('date,direction,amount,currency,category_id,merchant,description,tags,account_id,settles_person_id,pays_account_id')
+    expect(lines[0]).toBe('date,direction,amount,currency,category_id,merchant,description,tags,account_id,settles_person_id,pays_account_id,repays_loan_id')
   })
 
   it('converts INR amount from minor to major units with 2 decimals', () => {

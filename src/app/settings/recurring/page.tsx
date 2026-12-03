@@ -18,6 +18,7 @@ import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import { formatMajor, formatMinor, parseAmountFor } from '@/lib/currency'
 import { endForPaymentsLeft, endUntilDay, nextDueOnOrAfter, remainingPayments, ruleHasEnded } from '@/lib/recurring'
 import { dayKeyer } from '@/lib/money-period'
+import { isLoan } from '@/lib/loans'
 import type { AccountRow, CategoryRow, RecurringRuleRow } from '@/lib/dexie'
 import { FormField, SELECT_CLASS } from '../_ui'
 import { formatDay } from '@/lib/format'
@@ -162,6 +163,7 @@ function RecurringSettingsPageInner() {
     const metaParts = [
       isTransfer ? 'Transfer' : description && cat ? cat.name : null,
       account ? `${r.direction === 'out' ? 'from' : 'into'} ${account.name}` : null,
+      !isTransfer && r.repays_loan_id ? `pays ${accountById.get(r.repays_loan_id)?.name ?? 'a loan'}${isLoan(accountById.get(r.repays_loan_id) ?? { type: 'asset' }) ? '' : ' (not a loan now)'}` : null,
       periodText,
       ended ? null : `next ${formatDay(r.next_due_at, prefs.tz)}`,
     ].filter(Boolean).join(', ')
@@ -300,6 +302,7 @@ function RecurringRuleForm({
   const [description, setDescription] = useState(rule.description ?? '')
   const [categoryId, setCategoryId] = useState(rule.category_id ?? '')
   const [accountId, setAccountId] = useState(rule.account_id ?? '')
+  const [loanId, setLoanId] = useState(rule.repays_loan_id ?? '')
   const [endKind, setEndKind] = useState<EndKind>(rule.end_condition_kind)
   const [paymentsLeft, setPaymentsLeft] = useState(rule.end_condition_kind === 'count' && remaining && !ended ? String(remaining.left) : '')
   const [endDay, setEndDay] = useState(rule.end_condition_kind === 'until' && rule.end_until ? dayKeyer(tz)(rule.end_until) : '')
@@ -322,6 +325,16 @@ function RecurringRuleForm({
     ...accounts.map(a => ({ id: a.id, name: a.name })),
     ...(rule.account_id && !accounts.some(a => a.id === rule.account_id) ? [{ id: rule.account_id, name: `${currentAcc?.name ?? 'Account'} (archived)` }] : []),
   ]
+
+  // A money-out rule can pay down a loan: its entries stay spending and lower what is left on it.
+  const currentLoan = rule.repays_loan_id ? accountById.get(rule.repays_loan_id) : undefined
+  const loanOptions = [
+    ...accounts.filter(a => isLoan(a) && a.id !== accountId).map(a => ({ id: a.id, name: a.name })),
+    ...(rule.repays_loan_id && !accounts.some(a => a.id === rule.repays_loan_id && isLoan(a))
+      ? [{ id: rule.repays_loan_id, name: `${currentLoan?.name ?? 'Loan'} (${currentLoan && !currentLoan.is_archived ? 'not a loan now' : 'archived'})` }]
+      : []),
+  ]
+  const offerLoan = !isTransfer && rule.direction === 'out' && (loanOptions.length > 0 || !!rule.repays_loan_id)
 
   function fail(field: Field | null, text: string) {
     setError({ field, text })
@@ -358,6 +371,8 @@ function RecurringRuleForm({
     if (!isTransfer) {
       payload.category_id = categoryId || null
       payload.account_id = accountId || null
+      // A loan can't pay itself down.
+      if (offerLoan) payload.repays_loan_id = loanId && loanId !== accountId ? loanId : null
     }
     // A rule that had run out starts again from its next date; a paused one stays paused.
     if (ended) {
@@ -406,6 +421,14 @@ function RecurringRuleForm({
                   {accountOptions.map(a => <NativeSelectOption key={a.id} value={a.id}>{a.name}</NativeSelectOption>)}
                 </NativeSelect>
               </FormField>
+              {offerLoan && (
+                <FormField label="Pays down" htmlFor={`${fid}-loan`} hint={<span id={`${fid}-loan-hint`}>Each payment still counts as spending, and lowers what is left on the loan. Set Paid from too, so the bank goes down.</span>}>
+                  <NativeSelect id={`${fid}-loan`} aria-describedby={`${fid}-loan-hint`} className={SELECT_CLASS} value={loanId} onChange={e => setLoanId(e.target.value)}>
+                    <NativeSelectOption value="">No loan</NativeSelectOption>
+                    {loanOptions.map(a => <NativeSelectOption key={a.id} value={a.id}>{a.name}</NativeSelectOption>)}
+                  </NativeSelect>
+                </FormField>
+              )}
             </>
           )}
           <FormField label="Ends" htmlFor={`${fid}-end`}>

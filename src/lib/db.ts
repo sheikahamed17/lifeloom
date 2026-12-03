@@ -120,6 +120,7 @@ export interface RecurringRuleTable {
   from_account_id: string | null
   to_account_id: string | null
   account_id: string | null
+  repays_loan_id: string | null
   field_hlcs: string
   deleted_at: string | null
   created_at: string
@@ -145,6 +146,7 @@ export interface MoneyEntryTable {
   split_group_id: string | null
   settles_person_id: string | null
   pays_account_id: string | null
+  repays_loan_id: string | null
   field_hlcs: string
   deleted_at: string | null
   created_at: string
@@ -270,6 +272,7 @@ export interface AccountsTable {
   is_archived: number
   match_hints: string | null
   is_default: number
+  liability_kind: 'card' | 'loan' | null
   field_hlcs: string          // JSON Record<string,string>
   deleted_at: string | null
   created_at: string

@@ -14,6 +14,7 @@ import { NetWorthLine } from '@/components/charts/net-worth-line'
 import { useMoneyEntries } from '@/hooks/use-money-entries'
 import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { withYourShare, withSettlements } from '@/lib/shares'
+import { loanIdsOf } from '@/lib/loans'
 import { useAllCategories } from '@/hooks/use-all-categories'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useTransfers } from '@/hooks/use-transfers'
@@ -47,9 +48,9 @@ export default function AnalyticsPage() {
   // Spend view (your share) drives every spend chart; the ledger view (full
   // amounts + repayments as credits) drives net worth. Income uses the raw list.
   const entries = useMemo(() => withYourShare(entriesRaw, shares), [entriesRaw, shares])
-  const ledger = useMemo(() => withSettlements(entriesRaw, shares), [entriesRaw, shares])
   const allCats = useAllCategories(userId ?? undefined)
   const accts = useAccounts(userId ?? undefined)
+  const ledger = useMemo(() => withSettlements(entriesRaw, shares, loanIdsOf(accts)), [entriesRaw, shares, accts])
   const transfers = useTransfers(userId ?? undefined)
   const { prefs } = useUserPrefs()
   const { rates } = useFxRates([...SUPPORTED_CURRENCIES])

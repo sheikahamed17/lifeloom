@@ -82,7 +82,7 @@ function escapeCsvField(value: string | null | undefined): string {
 }
 
 export function moneyEntriesToCsv(rows: MoneyEntryRow[]): string {
-  const header = 'date,direction,amount,currency,category_id,merchant,description,tags,account_id,settles_person_id,pays_account_id'
+  const header = 'date,direction,amount,currency,category_id,merchant,description,tags,account_id,settles_person_id,pays_account_id,repays_loan_id'
 
   const csvRows = rows.map((r) => {
     const amount =
@@ -104,6 +104,7 @@ export function moneyEntriesToCsv(rows: MoneyEntryRow[]): string {
       r.account_id,
       r.settles_person_id ?? null,
       r.pays_account_id ?? null,
+      r.repays_loan_id ?? null,
     ]
 
     return fields.map(escapeCsvField).join(',')

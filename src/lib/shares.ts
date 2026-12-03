@@ -86,6 +86,16 @@ export function isCardPayment(e: { pays_account_id?: string | null; direction?: 
   return !!e.pays_account_id && e.direction === 'out' && e.pays_account_id !== e.account_id && !e.settles_person_id
 }
 
+/**
+ * True for a loan EMI: money out that pays down a loan (`repays_loan_id`). Unlike a
+ * card bill payment it IS spending (what the loan bought was never recorded); in
+ * the ledger it also lowers what is left on the loan. Same validity rules as a
+ * card payment, and a card payment wins if both are set.
+ */
+export function isLoanPayment(e: { repays_loan_id?: string | null; pays_account_id?: string | null; direction?: 'in' | 'out'; account_id?: string | null; settles_person_id?: string | null }): boolean {
+  return !!e.repays_loan_id && e.direction === 'out' && e.repays_loan_id !== e.account_id && !e.settles_person_id && !isCardPayment(e)
+}
+
 /** Left out of the spend view, and of anything that treats an entry as spending (shares, plans): never income, never spending. */
 export function isLeftOutOfSpend(e: { settles_person_id?: string | null; pays_account_id?: string | null; direction?: 'in' | 'out'; account_id?: string | null }): boolean {
   return isRepayment(e) || isCardPayment(e)
@@ -173,19 +183,25 @@ export function settlementEntries(entries: MoneyEntryRow[], shares: ShareLike[])
 }
 
 export const CARD_PAYMENT_ID_PREFIX = 'cardpay:'
+export const LOAN_PAYMENT_ID_PREFIX = 'loanpay:'
+const NO_LOANS: ReadonlySet<string> = new Set()
 
 /**
- * Ledger view helper: one credit pseudo-entry into the paid card per live card
- * bill payment, same amount, currency and date. The payment itself stays on the
- * bank it left, so the bank goes down and the card's owed amount goes down by
- * the same money, and net worth doesn't move.
+ * Ledger view helper: one credit pseudo-entry into the paid card or loan per live
+ * card bill payment or loan EMI, same amount, currency and date. The payment
+ * itself stays on the bank it left, so the bank goes down and what is owed goes
+ * down by the same money, and net worth doesn't move.
  */
-export function cardPaymentCredits(entries: MoneyEntryRow[]): MoneyEntryRow[] {
+export function liabilityPaymentCredits(entries: MoneyEntryRow[], loanIds: ReadonlySet<string> = NO_LOANS): MoneyEntryRow[] {
   const out: MoneyEntryRow[] = []
   for (const e of entries) {
-    if (e.deleted_at || !isCardPayment(e)) continue
+    if (e.deleted_at) continue
+    const card = isCardPayment(e)
+    // An EMI credits its loan only while that account is still a loan: one switched to
+    // a card or a bank account stops being paid down by it.
+    if (!card && !(isLoanPayment(e) && loanIds.has(e.repays_loan_id!))) continue
     out.push({
-      id: CARD_PAYMENT_ID_PREFIX + e.id,
+      id: (card ? CARD_PAYMENT_ID_PREFIX : LOAN_PAYMENT_ID_PREFIX) + e.id,
       user_id: e.user_id,
       amount: e.amount,
       currency: e.currency,
@@ -199,7 +215,7 @@ export function cardPaymentCredits(entries: MoneyEntryRow[]): MoneyEntryRow[] {
       recurring_rule_id: null,
       merchant: null,
       tags: [],
-      account_id: e.pays_account_id!,
+      account_id: card ? e.pays_account_id! : e.repays_loan_id!,
       field_hlcs: {},
       deleted_at: null,
       created_at: e.occurred_at,
@@ -209,9 +225,15 @@ export function cardPaymentCredits(entries: MoneyEntryRow[]): MoneyEntryRow[] {
   return out
 }
 
-/** Ledger view: the real entries plus a credit pseudo-entry per settled share and per card bill payment. */
-export function withSettlements<E extends MoneyEntryRow>(entries: E[], shares: ShareLike[]): MoneyEntryRow[] {
-  const credits = [...settlementEntries(entries, shares), ...cardPaymentCredits(entries)]
+/** The card-bill half of `liabilityPaymentCredits`'s name, kept for callers and tests that use it. */
+export const cardPaymentCredits = liabilityPaymentCredits
+
+/**
+ * Ledger view: the real entries plus a credit pseudo-entry per settled share, card
+ * bill payment, and EMI on one of `loanIds` (the accounts that are loans now).
+ */
+export function withSettlements<E extends MoneyEntryRow>(entries: E[], shares: ShareLike[], loanIds: ReadonlySet<string> = NO_LOANS): MoneyEntryRow[] {
+  const credits = [...settlementEntries(entries, shares), ...liabilityPaymentCredits(entries, loanIds)]
   return credits.length === 0 ? entries : [...entries, ...credits]
 }
 

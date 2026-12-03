@@ -396,6 +396,8 @@ export function runPlan(plan: AssistantPlan, ctx: PlanContext): PlanRun {
         for (const id of f.ids) {
           const e = working.get(id)!
           if (e.account_id === acc.id) continue
+          // A payment can't be moved onto the card or loan it pays: that would undo it.
+          if (e.pays_account_id === acc.id || e.repays_loan_id === acc.id) continue
           changes.push({ entryId: id, field: 'account_id', from: e.account_id, to: acc.id })
           working.set(id, { ...e, account_id: acc.id })
         }

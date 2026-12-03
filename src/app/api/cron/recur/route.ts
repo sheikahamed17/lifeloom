@@ -133,7 +133,7 @@ async function emitEntry(
   const tpl = await db
     .selectFrom('recurring_rules')
     .where('id', '=', rule.id)
-    .select(['amount', 'currency', 'direction', 'category_id', 'description', 'from_account_id', 'to_account_id', 'account_id'])
+    .select(['amount', 'currency', 'direction', 'category_id', 'description', 'from_account_id', 'to_account_id', 'account_id', 'repays_loan_id'])
     .executeTakeFirst()
   if (!tpl) return
 
@@ -166,6 +166,7 @@ async function emitEntry(
       raw_input: null,
       recurring_rule_id: rule.id,
       account_id: tpl.account_id ?? null,
+      repays_loan_id: tpl.repays_loan_id ?? null,
       field_hlcs: JSON.stringify(merged.field_hlcs),
       deleted_at: null,
       created_at: merged.created_at,

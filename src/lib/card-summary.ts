@@ -1,4 +1,5 @@
 import { accountBalance, type AccountLike, type TransferLike } from '@/lib/accounts'
+import { isCardPayment } from '@/lib/shares'
 import { yearMonthInTz } from '@/lib/budget-exec'
 import type { MoneyEntryRow } from '@/lib/dexie'
 
@@ -47,7 +48,7 @@ export function cardSummary(
       .map(t => ({ id: t.id, amount: t.amount, occurred_at: t.occurred_at ?? '' })),
     // A bill paid from a bank and marked as this card's payment (the entry, not its ledger credit).
     ...entries
-      .filter(e => !e.deleted_at && e.pays_account_id === account.id && e.direction === 'out')
+      .filter(e => !e.deleted_at && isCardPayment(e) && e.pays_account_id === account.id)
       .map(e => ({ id: e.id, amount: toAcct(e), occurred_at: e.occurred_at })),
   ]
     .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))

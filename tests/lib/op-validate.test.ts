@@ -48,6 +48,9 @@ describe('validateOpPayload — other kinds', () => {
     expect(validateOpPayload(op('expense_share', { amount: -100 }, 'update'))).toMatch(/amount/)
     expect(validateOpPayload(op('transfer', { amount: 2.5 }, 'update'))).toMatch(/amount/)
     expect(validateOpPayload(op('recurring', { interval_count: 0 }, 'update'))).toMatch(/interval_count/)
+    expect(validateOpPayload(op('recurring', { end_condition_kind: 'sometimes' }, 'update'))).toMatch(/end_condition_kind/)
+    expect(validateOpPayload(op('recurring', { period: 'hourly' }, 'update'))).toMatch(/period/)
+    expect(validateOpPayload(op('recurring', { end_condition_kind: 'count', end_count: 4, end_until: null, account_id: null }, 'update'))).toBeNull()
   })
 
   it('nullable dates may be null; required ones may not', () => {

@@ -119,6 +119,7 @@ export interface RecurringRuleTable {
   is_active: number
   from_account_id: string | null
   to_account_id: string | null
+  account_id: string | null
   field_hlcs: string
   deleted_at: string | null
   created_at: string

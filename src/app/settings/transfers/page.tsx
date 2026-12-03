@@ -117,7 +117,7 @@ function TransfersPageInner() {
         payload: {
           amount: amountMinor, currency: fromAccount.currency, direction: 'out', category_id: null,
           description: note.trim() || null, period, interval_count: 1,
-          anchor_at: anchorIso, next_due_at: nextDue, end_condition_kind: 'never', is_active: 1,
+          anchor_at: anchorIso, next_due_at: nextDue, end_condition_kind: 'never', occurrences_so_far: 0, is_active: 1,
           from_account_id: fromAccountId, to_account_id: toAccountId,
         },
         user_id: userId,

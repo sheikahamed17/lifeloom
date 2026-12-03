@@ -3,7 +3,9 @@ import { getCloudflareContext } from '@opennextjs/cloudflare'
 import type { D1Database } from '@cloudflare/workers-types'
 import { createDb } from '@/lib/db'
 import { isAuthorizedCron } from '@/lib/cron-auth'
-import { computeNextDue, checkEndConditions, type RecurringRule } from '@/lib/recurring'
+import { advanceDueRule, type RecurringRule } from '@/lib/recurring'
+import { serverHlcFor } from '@/lib/server-hlc'
+import type { Op } from '@/types/ops'
 import { applyOp } from '@/lib/op-log'
 import { materializeRow } from '@/lib/materialize'
 import { buildRecurOp } from '@/lib/recur-emit'
@@ -35,33 +37,64 @@ export async function POST(req: Request) {
 
   let processed = 0
   for (const row of dueRules) {
-    let rule = rowToRule(row)
-    let safety = CRON_SAFETY_CAP
-    while (rule.next_due_at <= new Date().toISOString() && rule.is_active === 1 && safety-- > 0) {
-      await emitEntry(db, rule, row.user_id)
-      const advanced = computeNextDue(rule)
-      const end = checkEndConditions({ ...rule, next_due_at: advanced })
-      rule = {
-        ...rule,
-        next_due_at: advanced,
-        occurrences_so_far: rule.occurrences_so_far + 1,
-        is_active: end.is_active,
-      }
-      await db
-        .updateTable('recurring_rules')
-        .set({
-          next_due_at: rule.next_due_at,
-          occurrences_so_far: rule.occurrences_so_far,
-          is_active: rule.is_active,
-          updated_at: new Date().toISOString(),
-        })
-        .where('id', '=', rule.id)
-        .execute()
+    const rule = rowToRule(row)
+    const pass = advanceDueRule(rule, new Date().toISOString(), CRON_SAFETY_CAP)
+    for (const due of pass.dues) {
+      await emitEntry(db, { ...rule, next_due_at: due }, row.user_id)
       processed++
     }
+    await recordProgress(db, rule, pass, row.user_id)
   }
 
   return NextResponse.json({ processed })
+}
+
+/**
+ * Write the rule's new progress as a `recurring` update op, not a bare table
+ * update: devices only learn about changes through the op log, so without it
+ * every device kept the rule's create-time next date, count and on/off state.
+ * Stamped with the time it is written, so devices that synced since the due
+ * date still pull it. The id is stable per state, so a re-run adds nothing.
+ */
+async function recordProgress(
+  db: ReturnType<typeof createDb>,
+  rule: RecurringRule,
+  pass: { next_due_at: string; occurrences_so_far: number; is_active: 0 | 1 },
+  userId: string,
+) {
+  if (pass.next_due_at === rule.next_due_at && pass.occurrences_so_far === rule.occurrences_so_far && pass.is_active === rule.is_active) return
+  const op: Op = {
+    id: `recur-adv-${rule.id}-${pass.occurrences_so_far}-${pass.next_due_at}-${pass.is_active}`,
+    hlc: serverHlcFor(new Date().toISOString()),
+    device_id: 'cron',
+    user_id: userId,
+    entity_kind: 'recurring',
+    entity_id: rule.id,
+    op_type: 'update',
+    schema_version: 1,
+    payload: { next_due_at: pass.next_due_at, occurrences_so_far: pass.occurrences_so_far, is_active: pass.is_active },
+  }
+  await insertOp(db, op, userId)
+  await materializeRow(db, op, userId)
+}
+
+async function insertOp(db: ReturnType<typeof createDb>, op: Op, userId: string) {
+  await db
+    .insertInto('op_log')
+    .values({
+      id: op.id,
+      user_id: userId,
+      hlc: op.hlc,
+      device_id: op.device_id,
+      entity_kind: op.entity_kind,
+      entity_id: op.entity_id,
+      op_type: op.op_type,
+      payload: JSON.stringify(op.payload),
+      schema_version: op.schema_version,
+      applied_at: Date.now(),
+    })
+    .onConflict(oc => oc.column('id').doNothing())
+    .execute()
 }
 
 
@@ -76,7 +109,7 @@ function rowToRule(row: {
     interval_count: row.interval_count,
     anchor_at: row.anchor_at,
     next_due_at: row.next_due_at,
-    occurrences_so_far: row.occurrences_so_far,
+    occurrences_so_far: row.occurrences_so_far ?? 0,
     end_condition_kind: row.end_condition_kind as RecurringRule['end_condition_kind'],
     end_until: row.end_until,
     end_count: row.end_count,
@@ -100,29 +133,15 @@ async function emitEntry(
   const tpl = await db
     .selectFrom('recurring_rules')
     .where('id', '=', rule.id)
-    .select(['amount', 'currency', 'direction', 'category_id', 'description', 'from_account_id', 'to_account_id'])
+    .select(['amount', 'currency', 'direction', 'category_id', 'description', 'from_account_id', 'to_account_id', 'account_id'])
     .executeTakeFirst()
   if (!tpl) return
 
   // A rule with BOTH account ids emits a transfer; otherwise a money entry.
-  const op = buildRecurOp(tpl, rule.id, rule.next_due_at, userId)
-
-  await db
-    .insertInto('op_log')
-    .values({
-      id: op.id,
-      user_id: userId,
-      hlc: op.hlc,
-      device_id: op.device_id,
-      entity_kind: op.entity_kind,
-      entity_id: op.entity_id,
-      op_type: op.op_type,
-      payload: JSON.stringify(op.payload),
-      schema_version: op.schema_version,
-      applied_at: Date.now(),
-    })
-    .onConflict(oc => oc.column('id').doNothing())
-    .execute()
+  // Stamped now, not at the due date: the cron runs hours after it, and a device
+  // that synced in between has a cursor past the due date and would never pull it.
+  const op = buildRecurOp(tpl, rule.id, rule.next_due_at, userId, new Date().toISOString())
+  await insertOp(db, op, userId)
 
   // Transfers materialize via the shared materializer; money keeps its direct
   // insert (behavior unchanged from before recurring transfers existed).
@@ -146,6 +165,7 @@ async function emitEntry(
       source: 'recurring',
       raw_input: null,
       recurring_rule_id: rule.id,
+      account_id: tpl.account_id ?? null,
       field_hlcs: JSON.stringify(merged.field_hlcs),
       deleted_at: null,
       created_at: merged.created_at,

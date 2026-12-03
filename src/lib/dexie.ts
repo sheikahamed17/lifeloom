@@ -91,6 +91,7 @@ export type RecurringRuleRow = {
   is_active: number
   from_account_id?: string | null   // transfer rule: source account (optional keeps fixtures lean)
   to_account_id?: string | null     // transfer rule: destination account
+  account_id?: string | null        // money rule: the account each entry is on
   field_hlcs: Record<string, string>
   deleted_at: string | null
   created_at: string

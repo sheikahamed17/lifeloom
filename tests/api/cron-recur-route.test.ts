@@ -74,6 +74,11 @@ vi.mock('@opennextjs/cloudflare', () => ({
   getCloudflareContext: () => ({ env: { DB: null, CRON_SECRET: TEST_SECRET } }),
 }))
 vi.mock('@/lib/db', () => ({ createDb: () => fakeDb }))
+// The rule's progress is written as an op and materialized; record what was materialized.
+const materialized: { entity_kind: string; op_type: string; payload: Record<string, unknown> }[] = []
+vi.mock('@/lib/materialize', () => ({
+  materializeRow: async (_db: unknown, op: { entity_kind: string; op_type: string; payload: Record<string, unknown> }) => { materialized.push(op) },
+}))
 
 const { POST } = await import('@/app/api/cron/recur/route')
 
@@ -88,6 +93,7 @@ describe('/api/cron/recur', () => {
   beforeEach(() => {
     inserts.length = 0
     updates.length = 0
+    materialized.length = 0
     opLogExists = false
   })
 
@@ -108,16 +114,23 @@ describe('/api/cron/recur', () => {
     expect(body.processed).toBeGreaterThanOrEqual(1)
     expect(inserts.some(i => (i as { table: string }).table === 'op_log')).toBe(true)
     expect(inserts.some(i => (i as { table: string }).table === 'money_entries')).toBe(true)
-    expect(updates.some(u => (u as { table: string }).table === 'recurring_rules')).toBe(true)
+    // Progress goes out as a synced op (devices learn it), not a bare table update.
+    expect(updates.some(u => (u as { table: string }).table === 'recurring_rules')).toBe(false)
+    const adv = materialized.find(op => op.entity_kind === 'recurring')
+    expect(adv?.op_type).toBe('update')
+    expect(adv?.payload).toMatchObject({ occurrences_so_far: expect.any(Number), is_active: 1 })
+    const advRow = inserts.find(i => (i as { table: string; v: { id: string } }).table === 'op_log' && (i as { v: { id: string } }).v.id.startsWith('recur-adv-rule-1-'))
+    expect(advRow).toBeTruthy()
   })
 
   it('is idempotent: if the op_log already has the recur op id, emit nothing', async () => {
     opLogExists = true
     const res = await POST(cronReq())
     expect(res.status).toBe(200)
-    // Rule's next_due_at still advances (because the while-loop ran and
-    // updateTable was called), but no NEW op_log or money_entries inserts.
-    expect(inserts.some(i => (i as { table: string }).table === 'op_log')).toBe(false)
+    // No entry is written again; only the rule's progress op (stable id, so a
+    // re-run is a no-op insert) records where the rule now stands.
+    const opIds = inserts.filter(i => (i as { table: string }).table === 'op_log').map(i => (i as { v: { id: string } }).v.id)
+    expect(opIds.every(id => id.startsWith('recur-adv-'))).toBe(true)
     expect(inserts.some(i => (i as { table: string }).table === 'money_entries')).toBe(false)
   })
 })

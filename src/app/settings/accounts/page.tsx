@@ -203,7 +203,7 @@ function AccountsPageInner() {
             id="acc-name"
             value={newName}
             onChange={e => setNewName(e.target.value)}
-            placeholder="Tata Neu 5872"
+            placeholder="Travel Card 4417"
             maxLength={40}
             aria-label="Account name"
           />

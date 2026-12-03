@@ -24,8 +24,8 @@ const DIGIT_RUN = /(?<!\d)\d{4,6}(?!\d)/g;
 // What must immediately precede a digit run for it to count as a card/account
 // identifier rather than an amount, ref or date:
 // - a mask run not glued to a word ("XX1234", "x1234", "**1234", "•1234", "...1234")
-//   — "max 5872" is NOT a mask because the x belongs to a word;
-// - or a card/account keyword ("ending 5872", "ending in", "Card no. 5872", "A/c 1234").
+//   — "max 4417" is NOT a mask because the x belongs to a word;
+// - or a card/account keyword ("ending 4417", "ending in", "Card no. 4417", "A/c 1234").
 const MASK_BEFORE = /(?:^|[^a-z])(?:[x*•]+|\.{2,})\s*$/;
 const KEYWORD_BEFORE =
   /(?:ending(?:\s+(?:in|with))?|card(?:\s*(?:no|number))?|a\/c(?:\s*no)?|acct(?:\s*no)?|account(?:\s*(?:no|number))?)\s*[.:#-]?\s*$/;
@@ -49,7 +49,7 @@ export function extractAlertIdentifiers(text: string): string[] {
 
 /**
  * An account's matchable tokens. Digit tokens (last-4) come from standalone
- * 4-digit groups in the NAME ("Tata Neo 5872") plus all-digit hints (≥4 digits,
+ * 4-digit groups in the NAME ("Travel 4417") plus all-digit hints (≥4 digits,
  * reduced to last-4). Every other hint ≥2 chars is a keyword.
  */
 export function accountTokens(account: MatchableAccount): { digits: string[]; keywords: string[] } {

@@ -69,9 +69,9 @@ describe('materializeRow — tags are JSON-encoded exactly once', () => {
     await materializeRow(db, op('note', 'n1', 'update', { title: 'Wifi' }), 'u')
     expect(store.get('note_entries:n1')?.tags).toBe('["wifi"]')
 
-    await materializeRow(db, op('account', 'a1', 'create', { name: 'Neo 5872', type: 'liability', opening_balance: 0, currency: 'INR' }), 'u')
+    await materializeRow(db, op('account', 'a1', 'create', { name: 'Travel 4417', type: 'liability', opening_balance: 0, currency: 'INR' }), 'u')
     await materializeRow(db, op('account', 'a1', 'update', { is_default: 1 }), 'u')
-    expect(store.get('accounts:a1')?.name).toBe('Neo 5872')
+    expect(store.get('accounts:a1')?.name).toBe('Travel 4417')
     expect('tags' in store.get('accounts:a1')!).toBe(false)
   })
 })

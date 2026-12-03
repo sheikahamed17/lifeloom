@@ -16,7 +16,7 @@ const push = vi.mocked(pushPullOnce)
 async function createEntry(id: string, extra: Record<string, unknown> = {}) {
   await applyLocalOp(await generateOp({
     entity_kind: 'money', entity_id: id, op_type: 'create',
-    payload: { amount: 100, currency: 'INR', direction: 'out', occurred_at: '2026-10-01T00:00:00.000Z', source: 'email', raw_input: 'Card ending 5872', ...extra },
+    payload: { amount: 100, currency: 'INR', direction: 'out', occurred_at: '2026-10-01T00:00:00.000Z', source: 'email', raw_input: 'Card ending 4417', ...extra },
     user_id: U,
   }))
 }

@@ -8,7 +8,7 @@ const base: MoneyEntryRow = {
   merchant: null, tags: [], account_id: 'a1', field_hlcs: {}, deleted_at: null, created_at: '2026-11-10T08:00:00.000Z', updated_at: '2026-11-10T08:00:00.000Z',
 }
 const row = (over: Partial<MoneyEntryRow>): MoneyEntryRow => ({ ...base, ...over })
-const ALERT = 'Rs 1,200 spent on HDFC Bank Card XX5872 at AMAZON on 10-11-26'
+const ALERT = 'Rs 1,200 spent on HDFC Bank Card XX4417 at AMAZON on 10-11-26'
 
 describe('reviewQueue', () => {
   it('lists imported entries with no category', () => {
@@ -19,7 +19,7 @@ describe('reviewQueue', () => {
   it('lists imported alerts whose card is not tied to an account, when accounts exist', () => {
     const q = reviewQueue([row({ id: 'y', account_id: null, raw_input: ALERT })], 2)
     expect(q).toHaveLength(1)
-    expect(q[0].cardLast4).toBe('5872')
+    expect(q[0].cardLast4).toBe('4417')
     expect(q[0].needsCategory).toBe(false)
   })
 
@@ -43,7 +43,7 @@ describe('reviewQueue', () => {
       row({ id: 'new', category_id: null, account_id: null, raw_input: ALERT, source: 'sms', occurred_at: '2026-11-12T00:00:00.000Z' }),
     ], 1)
     expect(q.map(i => i.entry.id)).toEqual(['new', 'old'])
-    expect(q[0]).toMatchObject({ needsCategory: true, cardLast4: '5872' })
+    expect(q[0]).toMatchObject({ needsCategory: true, cardLast4: '4417' })
   })
 })
 
@@ -54,6 +54,6 @@ describe('reviewQueue and repayments', () => {
 
   it('but still asks for its account when the card is unknown', () => {
     const q = reviewQueue([row({ id: 'r', direction: 'in', category_id: null, settles_person_id: 'p-arun', account_id: null, raw_input: ALERT })], 1)
-    expect(q).toEqual([{ entry: expect.objectContaining({ id: 'r' }), needsCategory: false, cardLast4: '5872' }])
+    expect(q).toEqual([{ entry: expect.objectContaining({ id: 'r' }), needsCategory: false, cardLast4: '4417' }])
   })
 })

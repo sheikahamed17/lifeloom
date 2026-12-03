@@ -717,7 +717,9 @@ function AppPageInner() {
           anchor_at: final.occurred_at,
           next_due_at: nextDueFromAnchor(final.occurred_at, recurring.period, recurring.intervalCount),
           end_condition_kind: 'never',
+          occurrences_so_far: 0,
           is_active: 1,
+          account_id: final.account_id ?? null,
         },
         user_id: user.id,
       })

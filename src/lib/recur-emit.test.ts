@@ -31,6 +31,24 @@ describe('buildRecurOp', () => {
     expect(buildRecurOp({ ...money, to_account_id: 'card' }, 'r4', DUE, 'u1').entity_kind).toBe('money')
   })
 
+  it("puts a money rule's entry on the rule's account, and on none when it has none", () => {
+    expect(buildRecurOp({ ...money, account_id: 'bank' }, 'r5', DUE, 'u1').payload.account_id).toBe('bank')
+    expect(buildRecurOp(money, 'r6', DUE, 'u1').payload.account_id).toBeNull()
+  })
+
+  it('a transfer rule ignores account_id', () => {
+    const op = buildRecurOp({ ...transfer, account_id: 'other' }, 'r7', DUE, 'u1')
+    expect(op.payload).toMatchObject({ from_account_id: 'bank', to_account_id: 'card' })
+    expect(op.payload.account_id).toBeUndefined()
+  })
+
+  it('stamps the hlc with the run time when given, keeping the per-due id', () => {
+    const op = buildRecurOp(money, 'r8', DUE, 'u1', '2026-10-02T02:00:00.000Z')
+    expect(op.hlc).toBe(`${String(Date.parse('2026-10-02T02:00:00.000Z')).padStart(16, '0')}-000000-cron`)
+    expect(op.id).toBe('recur-r8-2026-10-01T00:00:00Z')
+    expect(op.payload.occurred_at).toBe(DUE)
+  })
+
   it('op id is stable per rule+due (dedup key)', () => {
     expect(buildRecurOp(transfer, 'r2', DUE, 'u1').id).toBe(buildRecurOp(transfer, 'r2', DUE, 'u2').id)
   })

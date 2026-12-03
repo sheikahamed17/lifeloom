@@ -20,6 +20,8 @@ export const RecurringPayloadObject = z.object({
   // A transfer rule passes a placeholder direction ('out'), which the cron ignores.
   from_account_id: z.string().min(1).nullable().optional(),
   to_account_id: z.string().min(1).nullable().optional(),
+  // A money rule's entries are on this account (moving its balance); ignored by transfer rules.
+  account_id: z.string().min(1).nullable().optional(),
 })
 
 export const RecurringPayloadSchema = RecurringPayloadObject.refine(

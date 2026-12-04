@@ -24,6 +24,8 @@ export const RecurringPayloadObject = z.object({
   account_id: z.string().min(1).nullable().optional(),
   // ...and each entry pays down this loan (still spending; lowers what is left on it).
   repays_loan_id: z.string().min(1).nullable().optional(),
+  // An instalment plan: what it holds on its card's limit until its last payment.
+  limit_hold: z.number().int().nonnegative().nullable().optional(),
 })
 
 export const RecurringPayloadSchema = RecurringPayloadObject.refine(

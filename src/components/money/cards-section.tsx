@@ -23,7 +23,7 @@ import { convertViaRates } from '@/lib/fx'
 import { currencySymbol, formatMinor, parseAmountFor } from '@/lib/currency'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
 import { cardSummary } from '@/lib/card-summary'
-import { EMI_CATEGORY, instalmentPlans, loanIdsOf, instalmentRulePayload, isLoan, loanSummary } from '@/lib/loans'
+import { EMI_CATEGORY, instalmentPlans, isCard, limitGroups, loanIdsOf, instalmentRulePayload, isLoan, loanSummary } from '@/lib/loans'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import { cn } from '@/lib/utils'
 import type { AccountLike } from '@/lib/accounts'
@@ -73,6 +73,15 @@ export function CardsSection({ userId }: Props) {
     }),
     [liabilities, entries, transfers, rules, now, prefs.tz, toAcct, months.periodOf],
   )
+
+  // Credit limits: one group per card that carries a limit, with the cards sharing it.
+  const groups = limitGroups(
+    liabilities.filter(isCard),
+    new Map(rows.flatMap(r => (r.card ? [[r.acct.id, r.card.owed] as const] : []))),
+    rules,
+  )
+  const groupOf = new Map(groups.flatMap(g => g.cardIds.map(id => [id, g] as const)))
+  const nameOf = new Map(liabilities.map(a => [a.id, a.name]))
 
   if (liabilities.length === 0) return null
 
@@ -129,6 +138,23 @@ export function CardsSection({ userId }: Props) {
                       Last payment {fmtIn(s.recentPayments[0].amount, acct.currency)} on {formatDay(s.recentPayments[0].occurred_at, prefs.tz)}
                     </span>
                   )}
+                  {(() => {
+                    const g = groupOf.get(acct.id)
+                    if (!g) return null
+                    if (g.holderId !== acct.id) return <span className={META}>Shares {nameOf.get(g.holderId) ?? 'another card'}’s limit</span>
+                    const others = g.cardIds.filter(id => id !== acct.id).map(id => nameOf.get(id)).filter(Boolean)
+                    return (
+                      <span className={cn(META, g.available < 0 && 'font-medium text-warning')}>
+                        {[
+                          g.available < 0
+                            ? `Over the ${fmtIn(g.limit, acct.currency)} limit by ${fmtIn(-g.available, acct.currency)}`
+                            : `${fmtIn(g.available, acct.currency)} of ${fmtIn(g.limit, acct.currency)} available`,
+                          others.length ? `shared with ${others.join(', ')}` : null,
+                          g.held > 0 ? `${fmtIn(g.held, acct.currency)} held by EMIs` : null,
+                        ].filter(Boolean).join(' · ')}
+                      </span>
+                    )
+                  })()}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-0.5">
                   <span className="text-xs text-muted-foreground">You owe</span>
@@ -140,7 +166,7 @@ export function CardsSection({ userId }: Props) {
                 <ul aria-label={`Instalment plans on ${acct.name}`} className="flex flex-col pt-1">
                   {plans.map(p => (
                     <li key={p.rule.id} className={META}>
-                      {p.rule.description || 'Instalment plan'} · {formatMinor(p.rule.amount, p.rule.currency)} a month · {p.left} left, the last on {formatDay(p.lastDue, prefs.tz)}
+                      {p.rule.description || 'Instalment plan'} · {formatMinor(p.rule.amount, p.rule.currency)} a month · {p.left} left, the last on {formatDay(p.lastDue, prefs.tz)}{p.rule.limit_hold ? ` · holds ${formatMinor(p.rule.limit_hold, p.rule.currency)} of the limit` : ''}{p.paused ? ' · paused' : ''}
                     </li>
                   ))}
                 </ul>
@@ -170,7 +196,7 @@ export function CardsSection({ userId }: Props) {
   )
 }
 
-type Field = 'name' | 'amount' | 'day' | 'left'
+type Field = 'name' | 'amount' | 'day' | 'left' | 'hold'
 
 /**
  * A purchase the card issuer turned into monthly instalments (a card EMI). Saving
@@ -192,6 +218,7 @@ function InstalmentForm({ userId, card, categories, allCategories, tz, onDone }:
   const [amount, setAmount] = useState('')
   const [day, setDay] = useState('')
   const [left, setLeft] = useState('')
+  const [hold, setHold] = useState('')
   const [error, setError] = useState<{ field: Field; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -211,6 +238,8 @@ function InstalmentForm({ userId, card, categories, allCategories, tz, onDone }:
     if (!Number.isInteger(d) || d < 1 || d > 31) return fail('day', 'Enter the day of the month it is charged, from 1 to 31.')
     const n = Number(left)
     if (!Number.isInteger(n) || n < 1 || n > MAX_PAYMENTS) return fail('left', `Enter how many payments are left, from 1 to ${MAX_PAYMENTS}.`)
+    const limitHold = hold.trim() ? parseAmountFor(hold, card.currency) : null
+    if (limitHold === null && hold.trim()) return fail('hold', 'Enter the amount it holds on your limit, or leave it blank.')
     setSaving(true)
     try {
       // Filed under EMIs, made the first time it's needed.
@@ -232,7 +261,7 @@ function InstalmentForm({ userId, card, categories, allCategories, tz, onDone }:
       const ruleId = crypto.randomUUID()
       await applyLocalOp(await generateOp({
         entity_kind: 'recurring', entity_id: ruleId, op_type: 'create',
-        payload: instalmentRulePayload({ name, amount: minor, day: d, paymentsLeft: n, card, categoryId }, new Date().toISOString(), tz),
+        payload: instalmentRulePayload({ name, amount: minor, day: d, paymentsLeft: n, card, categoryId, limitHold }, new Date().toISOString(), tz),
         user_id: userId,
       }))
       pushPullOnce({ userId }).catch(err => console.error('sync', err))
@@ -272,6 +301,11 @@ function InstalmentForm({ userId, card, categories, allCategories, tz, onDone }:
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${fid}-left`} className="text-[13px] font-semibold text-muted-foreground">Payments left</Label>
           <Input id={`${fid}-left`} value={left} onChange={edit(setLeft)} inputMode="numeric" placeholder="5" {...invalid('left')} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${fid}-hold`} className="text-[13px] font-semibold text-muted-foreground">Held on limit ({currencySymbol(card.currency)})</Label>
+          <Input id={`${fid}-hold`} value={hold} onChange={edit(setHold)} inputMode="decimal" placeholder="24,000" {...invalid('hold')} aria-describedby={error?.field === 'hold' ? `${fid}-hold-hint ${fid}-err` : `${fid}-hold-hint`} />
+          <p id={`${fid}-hold-hint`} className={META}>Optional. What your card’s app shows as blocked for it; it stays held until the last payment.</p>
         </div>
       </div>
       <p className={META}>Each instalment counts as spending on this card, under {EMI_CATEGORY}, starting with the next one. Paying the card’s bill settles it. If the full price was also recorded as a purchase on this card, delete that entry, or it counts twice.</p>

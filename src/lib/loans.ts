@@ -81,17 +81,17 @@ export function loanSummary(
   }
 }
 
-export type InstalmentPlan = { rule: RecurringRuleRow; left: number; lastDue: string }
+export type InstalmentPlan = { rule: RecurringRuleRow; left: number; lastDue: string; paused: boolean }
 
 /** A card's instalment plans: its live money rules that end after a number of payments and still have some left. */
 export function instalmentPlans(rules: RecurringRuleRow[], cardId: string): InstalmentPlan[] {
   const out: InstalmentPlan[] = []
   for (const r of rules) {
-    // Paused rules aren't shown as plans: nothing is being charged.
-    if (r.deleted_at || !r.is_active || r.account_id !== cardId || (r.from_account_id && r.to_account_id) || r.end_condition_kind === 'never') continue
+    // Paused plans are listed (and marked): the issuer still holds their part of the limit.
+    if (r.deleted_at || r.account_id !== cardId || (r.from_account_id && r.to_account_id) || r.end_condition_kind === 'never') continue
     const rem = remainingPayments(r)
     if (!rem || rem.left === 0 || !rem.last) continue
-    out.push({ rule: r, left: rem.left, lastDue: rem.last })
+    out.push({ rule: r, left: rem.left, lastDue: rem.last, paused: !r.is_active })
   }
   return out.sort((a, b) => a.rule.next_due_at.localeCompare(b.rule.next_due_at))
 }
@@ -112,7 +112,7 @@ export function nextMonthlyDue(day: number, nowIso: string, tz: string): string 
 
 /** The recurring rule create payload for a card instalment plan. */
 export function instalmentRulePayload(
-  plan: { name: string; amount: number; day: number; paymentsLeft: number; card: { id: string; currency: string }; categoryId: string | null },
+  plan: { name: string; amount: number; day: number; paymentsLeft: number; card: { id: string; currency: string }; categoryId: string | null; limitHold?: number | null },
   nowIso: string,
   tz: string,
 ) {
@@ -134,5 +134,62 @@ export function instalmentRulePayload(
     is_active: 1 as const,
     account_id: plan.card.id,
     repays_loan_id: null,
+    limit_hold: plan.limitHold ?? null,
   }
+}
+
+/**
+ * Credit limits. A card can carry a limit (`credit_limit`), or share another
+ * card's (`limit_shared_with`: the card that carries it), as two cards from one
+ * bank often do. An instalment plan holds part of the limit (`limit_hold` on its
+ * rule) until its last payment; paying the monthly instalments doesn't release
+ * it. What's available = limit − what the cards owe now − what plans hold.
+ */
+type LimitCard = { id: string; currency?: string; credit_limit?: number | null; limit_shared_with?: string | null; is_archived?: number }
+
+/** What a plan holds on its card's limit now: its hold while it has payments left, else nothing. */
+export function planHold(rule: RecurringRuleRow): number {
+  if (rule.deleted_at || !rule.limit_hold) return 0
+  const rem = remainingPayments(rule)
+  return rem && rem.left === 0 ? 0 : rule.limit_hold
+}
+
+export type LimitGroup = { holderId: string; cardIds: string[]; limit: number; owed: number; held: number; available: number }
+
+/**
+ * One group per card that carries a limit, with the live cards that share it,
+ * following chains (B shares A, A shares C: all three share C's). A card in a
+ * loop, or pointing at a card that isn't there, belongs to no group. Cards and
+ * plans in another currency than the limit's are left out of its sums.
+ */
+export function limitGroups(cards: LimitCard[], owedById: Map<string, number>, rules: RecurringRuleRow[]): LimitGroup[] {
+  const live = cards.filter(c => !c.is_archived)
+  const byId = new Map(live.map(c => [c.id, c]))
+  const topOf = (card: LimitCard): LimitCard | null => {
+    const seen = new Set<string>()
+    let at: LimitCard | undefined = card
+    while (at && at.limit_shared_with) {
+      if (seen.has(at.id)) return null   // a loop
+      seen.add(at.id)
+      at = byId.get(at.limit_shared_with)
+    }
+    return at && at.credit_limit ? at : null
+  }
+  const groups = new Map<string, string[]>()
+  for (const c of live) {
+    const top = topOf(c)
+    if (!top || (top.currency && c.currency && top.currency !== c.currency)) continue
+    groups.set(top.id, [...(groups.get(top.id) ?? []), c.id])
+  }
+  const out: LimitGroup[] = []
+  for (const holder of live) {
+    const ids = groups.get(holder.id)
+    if (!ids) continue
+    const cardIds = [holder.id, ...ids.filter(id => id !== holder.id)]
+    const members = new Set(cardIds)
+    const owed = cardIds.reduce((t, id) => t + (owedById.get(id) ?? 0), 0)
+    const held = rules.reduce((t, r) => t + (r.account_id && members.has(r.account_id) && (!holder.currency || r.currency === holder.currency) ? planHold(r) : 0), 0)
+    out.push({ holderId: holder.id, cardIds, limit: holder.credit_limit!, owed, held, available: holder.credit_limit! - owed - held })
+  }
+  return out
 }

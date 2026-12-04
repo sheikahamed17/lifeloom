@@ -15,10 +15,10 @@ import { useAllCategories } from '@/hooks/use-all-categories'
 import { useAllAccounts } from '@/hooks/use-all-accounts'
 import { useAccounts } from '@/hooks/use-accounts'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
-import { formatMajor, formatMinor, parseAmountFor } from '@/lib/currency'
+import { editableAmount, formatMajor, formatMinor, parseAmountFor } from '@/lib/currency'
 import { endForPaymentsLeft, endUntilDay, nextDueOnOrAfter, remainingPayments, ruleHasEnded } from '@/lib/recurring'
 import { dayKeyer } from '@/lib/money-period'
-import { isLoan } from '@/lib/loans'
+import { isCard, isLoan } from '@/lib/loans'
 import type { AccountRow, CategoryRow, RecurringRuleRow } from '@/lib/dexie'
 import { FormField, SELECT_CLASS } from '../_ui'
 import { formatDay } from '@/lib/format'
@@ -272,7 +272,7 @@ type RecurringRuleUpdate = Record<string, string | number | null>
 
 const MAX_PAYMENTS = 999
 
-type Field = 'amount' | 'left' | 'until'
+type Field = 'amount' | 'left' | 'until' | 'hold'
 
 /**
  * Edit one recurring rule in place: amount, description, and for a money rule
@@ -303,6 +303,7 @@ function RecurringRuleForm({
   const [categoryId, setCategoryId] = useState(rule.category_id ?? '')
   const [accountId, setAccountId] = useState(rule.account_id ?? '')
   const [loanId, setLoanId] = useState(rule.repays_loan_id ?? '')
+  const [hold, setHold] = useState(rule.limit_hold ? editableAmount(rule.limit_hold, rule.currency) : '')
   const [endKind, setEndKind] = useState<EndKind>(rule.end_condition_kind)
   const [paymentsLeft, setPaymentsLeft] = useState(rule.end_condition_kind === 'count' && remaining && !ended ? String(remaining.left) : '')
   const [endDay, setEndDay] = useState(rule.end_condition_kind === 'until' && rule.end_until ? dayKeyer(tz)(rule.end_until) : '')
@@ -335,6 +336,9 @@ function RecurringRuleForm({
       : []),
   ]
   const offerLoan = !isTransfer && rule.direction === 'out' && (loanOptions.length > 0 || !!rule.repays_loan_id)
+  // An instalment plan on a card can hold part of its credit limit until it ends.
+  const onCard = accountById.get(accountId)
+  const offerHold = !isTransfer && rule.direction === 'out' && !!onCard && isCard(onCard)
 
   function fail(field: Field | null, text: string) {
     setError({ field, text })
@@ -373,6 +377,11 @@ function RecurringRuleForm({
       payload.account_id = accountId || null
       // A loan can't pay itself down.
       if (offerLoan) payload.repays_loan_id = loanId && loanId !== accountId ? loanId : null
+      if (offerHold) {
+        const h = hold.trim() ? parseAmountFor(hold, rule.currency) : null
+        if (hold.trim() && h === null) return fail('hold', 'Enter the amount it holds on the card’s limit, or leave it blank.')
+        if (h !== (rule.limit_hold ?? null)) payload.limit_hold = h
+      }
     }
     // A rule that had run out starts again from its next date; a paused one stays paused.
     if (ended) {
@@ -421,8 +430,13 @@ function RecurringRuleForm({
                   {accountOptions.map(a => <NativeSelectOption key={a.id} value={a.id}>{a.name}</NativeSelectOption>)}
                 </NativeSelect>
               </FormField>
+              {offerHold && (
+                <FormField label="Held on card limit" htmlFor={`${fid}-hold`} hint="Optional. What the card’s app shows as blocked for this plan; it stays held until the last payment.">
+                  <Input id={`${fid}-hold`} value={hold} onChange={e => { setHold(e.target.value); setError(null) }} inputMode="decimal" placeholder="24,000" {...invalid('hold')} aria-describedby={error?.field === 'hold' ? `${fid}-hold-hint ${errId}` : `${fid}-hold-hint`} />
+                </FormField>
+              )}
               {offerLoan && (
-                <FormField label="Pays down" htmlFor={`${fid}-loan`} hint={<span id={`${fid}-loan-hint`}>Each payment still counts as spending, and lowers what is left on the loan. Set Paid from too, so the bank goes down.</span>}>
+                <FormField label="Pays down" htmlFor={`${fid}-loan`} hint="Each payment still counts as spending, and lowers what is left on the loan. Set Paid from too, so the bank goes down.">
                   <NativeSelect id={`${fid}-loan`} aria-describedby={`${fid}-loan-hint`} className={SELECT_CLASS} value={loanId} onChange={e => setLoanId(e.target.value)}>
                     <NativeSelectOption value="">No loan</NativeSelectOption>
                     {loanOptions.map(a => <NativeSelectOption key={a.id} value={a.id}>{a.name}</NativeSelectOption>)}

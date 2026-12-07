@@ -58,7 +58,7 @@ overrides:
   # @typescript-eslint/typescript-estree (lint only) and, before shadcn left the tree,
   # @ts-morph/common; both only call minimatch(path, pattern, opts), and 11 dropped
   # only the AST and makeRe exports. Major-scoped key (zod trap above).
-  'minimatch@10': '^11.0.3'
+  'minimatch@10': '^11.0.10'
   # fast-xml-parser <=5.11.2 (low, quadratic CPU on unterminated stop-node tags) via
   # OpenNext's @aws-sdk/xml-builder; same major, so version-scoped like zod.
   'fast-xml-parser@<5.12.0': '^5.12.1'
@@ -66,6 +66,13 @@ overrides:
   # Windows when spawning batch files) is fixed in 7.1.0. Only ESLint pulls it in (lint
   # only, never in the Worker). Major-scoped key (zod trap above).
   'cross-spawn@7': '^7.1.0'
+  # 2026-12-07: terser <5.51.3 (GHSA-6jpm-p5cq-9q44, med) can copy an input sourcemap's
+  # sourcesContent into its output map. Build-time only (vite, OpenNext's minifier);
+  # same major, so major-scoped like the rest.
+  'terser@5': '^5.51.3'
+  # minimatch 11.0.6-11.0.9 (GHSA-3924-r96c-gp9w, low): a proto key in the matcher cache.
+  # Build-time only (glob). Also raises the 10.x redirect above to the fixed release.
+  'minimatch@11': '^11.0.10'
   # deepmerge (low, no patched release) came only from the shadcn CLI's registry code.
   # The app needed just shadcn's stylesheet, now vendored as src/app/shadcn-tailwind.css,
   # so `shadcn` is no longer a dependency; run it with `pnpm dlx shadcn@4 add <name>`.

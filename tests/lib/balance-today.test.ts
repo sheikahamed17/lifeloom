@@ -25,8 +25,8 @@ describe('openingForBalanceToday', () => {
     const opening = openingForBalanceToday(card, ledger, [], same, 0)
     expect(opening).toBe(-1200000)   // earlier bills paid before tracking, or not marked
     expect(accountBalance({ ...card, opening_balance: opening }, ledger, [], same)).toBe(0)
-    const owes = openingForBalanceToday(card, ledger, [], same, 1257500)
-    expect(accountBalance({ ...card, opening_balance: owes }, ledger, [], same)).toBe(1257500)
+    const owes = openingForBalanceToday(card, ledger, [], same, 1200000)
+    expect(accountBalance({ ...card, opening_balance: owes }, ledger, [], same)).toBe(1200000)
   })
 
   it('makes a bank account show its balance today', () => {
@@ -46,7 +46,7 @@ describe('signed amounts for today\'s figure', () => {
     const { parseSignedAmountFor, editableAmount } = await import('@/lib/currency')
     expect(parseSignedAmountFor('-500', 'INR')).toBe(-50000)
     expect(parseSignedAmountFor('−12,516.92', 'INR')).toBe(-1251692)
-    expect(parseSignedAmountFor('12,575', 'INR')).toBe(1257500)
+    expect(parseSignedAmountFor('12,000', 'INR')).toBe(1200000)
     expect(parseSignedAmountFor('abc', 'INR')).toBeNull()
     expect(parseSignedAmountFor(editableAmount(-1251692, 'INR'), 'INR')).toBe(-1251692)
     expect(parseSignedAmountFor(editableAmount(1500, 'JPY'), 'JPY')).toBe(1500)

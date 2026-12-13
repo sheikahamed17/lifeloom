@@ -3,56 +3,56 @@ import type { RecurringRuleRow } from '@/lib/dexie'
 import { limitGroups, planHold } from '@/lib/loans'
 
 type Card = { id: string; name: string; type: 'liability'; liability_kind?: null; credit_limit?: number | null; limit_shared_with?: string | null; is_archived?: number }
-const moneyback: Card = { id: 'mb', name: 'Moneyback', type: 'liability', credit_limit: 7900000 }
-const neu: Card = { id: 'neu', name: 'Tata Neu', type: 'liability', limit_shared_with: 'mb' }
+const cardA: Card = { id: 'a', name: 'Card A', type: 'liability', credit_limit: 10000000 }
+const cardB: Card = { id: 'cardB', name: 'Card B', type: 'liability', limit_shared_with: 'a' }
 const other: Card = { id: 'other', name: 'Other card', type: 'liability', credit_limit: 5000000 }
 const nolimit: Card = { id: 'nl', name: 'No limit set', type: 'liability' }
 
 const rule = (o: Partial<RecurringRuleRow>): RecurringRuleRow => ({
-  id: 'r', user_id: 'u', amount: 196800, currency: 'INR', direction: 'out', category_id: null, description: 'Headphones',
+  id: 'r', user_id: 'u', amount: 200000, currency: 'INR', direction: 'out', category_id: null, description: 'Headphones',
   period: 'monthly', interval_count: 1, anchor_at: '2026-12-13T06:30:00.000Z', next_due_at: '2026-12-13T06:30:00.000Z',
   end_condition_kind: 'count', end_count: 5, end_until: null, occurrences_so_far: 0, is_active: 1,
-  account_id: 'mb', field_hlcs: {}, deleted_at: null, created_at: '', updated_at: '', ...o,
+  account_id: 'a', field_hlcs: {}, deleted_at: null, created_at: '', updated_at: '', ...o,
 })
 
 describe('planHold', () => {
   it('is what the plan holds on the limit while it has payments left', () => {
-    expect(planHold(rule({ limit_hold: 2383200 }))).toBe(2383200)
-    expect(planHold(rule({ limit_hold: 2383200, occurrences_so_far: 5, is_active: 0 }))).toBe(0)   // finished: released
+    expect(planHold(rule({ limit_hold: 2400000 }))).toBe(2400000)
+    expect(planHold(rule({ limit_hold: 2400000, occurrences_so_far: 5, is_active: 0 }))).toBe(0)   // finished: released
     expect(planHold(rule({ limit_hold: null }))).toBe(0)
-    expect(planHold(rule({ limit_hold: 2383200, deleted_at: '2026-12-20T00:00:00.000Z' }))).toBe(0)
+    expect(planHold(rule({ limit_hold: 2400000, deleted_at: '2026-12-20T00:00:00.000Z' }))).toBe(0)
   })
 })
 
 describe('limitGroups', () => {
-  const owed = new Map([['mb', 0], ['neu', 1257500], ['other', 100000], ['nl', 50000]])
+  const owed = new Map([['a', 0], ['cardB', 1200000], ['other', 100000], ['nl', 50000]])
 
   it('pools cards that share a limit and takes off what they owe and what plans hold', () => {
-    const groups = limitGroups([moneyback, neu, other, nolimit], owed, [rule({ limit_hold: 2383200 })])
+    const groups = limitGroups([cardA, cardB, other, nolimit], owed, [rule({ limit_hold: 2400000 })])
     expect(groups).toEqual([
-      { holderId: 'mb', cardIds: ['mb', 'neu'], limit: 7900000, owed: 1257500, held: 2383200, available: 7900000 - 1257500 - 2383200 },
+      { holderId: 'a', cardIds: ['a', 'cardB'], limit: 10000000, owed: 1200000, held: 2400000, available: 10000000 - 1200000 - 2400000 },
       { holderId: 'other', cardIds: ['other'], limit: 5000000, owed: 100000, held: 0, available: 4900000 },
     ])
   })
 
   it('a plan on the sharing card holds the shared limit too', () => {
-    const [g] = limitGroups([moneyback, neu], owed, [rule({ account_id: 'neu', limit_hold: 100000 })])
+    const [g] = limitGroups([cardA, cardB], owed, [rule({ account_id: 'cardB', limit_hold: 100000 })])
     expect(g.held).toBe(100000)
   })
 
   it('a card in credit gives limit back', () => {
-    const [g] = limitGroups([moneyback, neu], new Map([['mb', -50000], ['neu', 0]]), [])
-    expect(g.available).toBe(7950000)
+    const [g] = limitGroups([cardA, cardB], new Map([['a', -50000], ['cardB', 0]]), [])
+    expect(g.available).toBe(10050000)
   })
 
   it('a card sharing a limit that is not set, or a card it can\'t find, has no group', () => {
-    expect(limitGroups([{ ...neu, limit_shared_with: 'gone' }, nolimit], owed, [])).toEqual([])
-    expect(limitGroups([{ ...moneyback, credit_limit: null }, neu], owed, [])).toEqual([])
+    expect(limitGroups([{ ...cardB, limit_shared_with: 'gone' }, nolimit], owed, [])).toEqual([])
+    expect(limitGroups([{ ...cardA, credit_limit: null }, cardB], owed, [])).toEqual([])
   })
 
   it('leaves archived cards out', () => {
-    const [g] = limitGroups([moneyback, { ...neu, is_archived: 1 }], owed, [])
-    expect(g.cardIds).toEqual(['mb'])
+    const [g] = limitGroups([cardA, { ...cardB, is_archived: 1 }], owed, [])
+    expect(g.cardIds).toEqual(['a'])
   })
 })
 

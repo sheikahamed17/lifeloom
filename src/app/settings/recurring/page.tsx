@@ -432,7 +432,7 @@ function RecurringRuleForm({
               </FormField>
               {offerHold && (
                 <FormField label="Held on card limit" htmlFor={`${fid}-hold`} hint="Optional. What the card’s app shows as blocked for this plan; it stays held until the last payment.">
-                  <Input id={`${fid}-hold`} value={hold} onChange={e => { setHold(e.target.value); setError(null) }} inputMode="decimal" placeholder="24,000" {...invalid('hold')} aria-describedby={error?.field === 'hold' ? `${fid}-hold-hint ${errId}` : `${fid}-hold-hint`} />
+                  <Input id={`${fid}-hold`} value={hold} onChange={e => { setHold(e.target.value); setError(null) }} inputMode="decimal" {...invalid('hold')} aria-describedby={error?.field === 'hold' ? `${fid}-hold-hint ${errId}` : `${fid}-hold-hint`} />
                 </FormField>
               )}
               {offerLoan && (

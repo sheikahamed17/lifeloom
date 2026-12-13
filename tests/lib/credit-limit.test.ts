@@ -79,7 +79,7 @@ describe('limitPhrases', () => {
   const g = (o: Partial<LimitGroup>): LimitGroup => ({ holderId: 'a', cardIds: ['a'], limit: 0, owed: 0, held: 0, available: 0, ...o })
 
   it('says what is left of a single limit, without naming the card', () => {
-    expect(limitPhrases([g({ available: 3303900 })], cards, fmt)).toEqual([{ text: 'INR 33039 card limit left', over: false }])
+    expect(limitPhrases([g({ available: 2500000 })], cards, fmt)).toEqual([{ text: 'INR 25000 card limit left', over: false }])
   })
   it('says how far over it is', () => {
     expect(limitPhrases([g({ available: -50000 })], cards, fmt)).toEqual([{ text: 'INR 500 over the card limit', over: true }])

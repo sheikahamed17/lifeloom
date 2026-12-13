@@ -193,3 +193,23 @@ export function limitGroups(cards: LimitCard[], owedById: Map<string, number>, r
   }
   return out
 }
+
+/**
+ * One short phrase per credit limit, for a closed summary row: what is left of it,
+ * or how far it is over. With more than one limit, each names the card carrying it.
+ */
+export function limitPhrases(
+  groups: LimitGroup[],
+  cards: { id: string; name: string; currency: string }[],
+  fmt: (minor: number, currency: string) => string,
+): { text: string; over: boolean }[] {
+  const byId = new Map(cards.map(c => [c.id, c]))
+  return groups.flatMap((g): { text: string; over: boolean }[] => {
+    const holder = byId.get(g.holderId)
+    if (!holder) return []
+    const whose = groups.length > 1 ? ` on ${holder.name}` : ''
+    return g.available < 0
+      ? [{ text: `${fmt(-g.available, holder.currency)} over the card limit${whose}`, over: true }]
+      : [{ text: `${fmt(g.available, holder.currency)} card limit left${whose}`, over: false }]
+  })
+}

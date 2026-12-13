@@ -1,33 +1,22 @@
 'use client'
 
 import { formatDay, formatLocalDate } from '@/lib/format'
-import { useId, useMemo, useState } from 'react'
+import { useId, useState } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { HEAD_LINK, SectionHeading } from '@/components/money/section-heading'
 import { useUndo } from '@/components/providers/undo-provider'
-import { useAccounts } from '@/hooks/use-accounts'
 import { useCategories } from '@/hooks/use-categories'
 import { useAllCategories } from '@/hooks/use-all-categories'
-import { useMoneyEntries } from '@/hooks/use-money-entries'
-import { useExpenseShares } from '@/hooks/use-expense-shares'
-import { useRecurringRules } from '@/hooks/use-recurring-rules'
-import { withSettlements } from '@/lib/shares'
-import { useTransfers } from '@/hooks/use-transfers'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
-import { useMoneyMonths } from '@/hooks/use-money-months'
-import { useFxRates } from '@/hooks/use-fx-rates'
-import { convertViaRates } from '@/lib/fx'
+import { useCardsAndDebts } from '@/hooks/use-cards-and-debts'
 import { currencySymbol, formatMinor, parseAmountFor } from '@/lib/currency'
-import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
-import { cardSummary } from '@/lib/card-summary'
-import { EMI_CATEGORY, instalmentPlans, isCard, limitGroups, loanIdsOf, instalmentRulePayload, isLoan, loanSummary } from '@/lib/loans'
+import { EMI_CATEGORY, instalmentRulePayload } from '@/lib/loans'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import { cn } from '@/lib/utils'
-import type { AccountLike } from '@/lib/accounts'
-import type { AccountRow, CategoryRow, MoneyEntryRow } from '@/lib/dexie'
+import type { AccountRow, CategoryRow } from '@/lib/dexie'
 
 type Props = { userId: string }
 
@@ -40,46 +29,12 @@ const MAX_PAYMENTS = 999
 // Renders nothing when there are no liability accounts.
 export function CardsSection({ userId }: Props) {
   const headingId = useId()
-  const accounts = useAccounts(userId)
-  const entriesRaw = useMoneyEntries(userId)
-  const shares = useExpenseShares(userId)
-  const entries = useMemo(() => withSettlements(entriesRaw, shares, loanIdsOf(accounts)), [entriesRaw, shares, accounts])
-  const transfers = useTransfers(userId)
-  const rules = useRecurringRules(userId)
+  const { liabilities, rows, groups } = useCardsAndDebts(userId)
   const categories = useCategories(userId)
   const allCategories = useAllCategories(userId)
   const { prefs } = useUserPrefs()
-  const { rates } = useFxRates([...SUPPORTED_CURRENCIES])
-  const now = useMemo(() => new Date().toISOString(), [])
-  const months = useMoneyMonths(userId)
   const [adding, setAdding] = useState<string | null>(null)
 
-  const liabilities = useMemo(() => accounts.filter(a => a.type === 'liability'), [accounts])
-
-  const toAcct = useMemo(
-    () => (entry: MoneyEntryRow, acct: AccountLike) =>
-      entry.currency === acct.currency
-        ? entry.amount
-        : convertViaRates(entry.amount, entry.currency, acct.currency, entry.occurred_at, rates, prefs.fx_overrides ?? {})?.amount ?? 0,
-    [rates, prefs.fx_overrides],
-  )
-
-  const rows = useMemo(
-    () => liabilities.map(acct => {
-      const conv = (e: MoneyEntryRow) => toAcct(e, acct)
-      return isLoan(acct)
-        ? { acct, loan: loanSummary(acct, entries, transfers, rules, conv) }
-        : { acct, card: cardSummary(acct, entries, transfers, now, prefs.tz, conv, 5, months.periodOf), plans: instalmentPlans(rules, acct.id) }
-    }),
-    [liabilities, entries, transfers, rules, now, prefs.tz, toAcct, months.periodOf],
-  )
-
-  // Credit limits: one group per card that carries a limit, with the cards sharing it.
-  const groups = limitGroups(
-    liabilities.filter(isCard),
-    new Map(rows.flatMap(r => (r.card ? [[r.acct.id, r.card.owed] as const] : []))),
-    rules,
-  )
   const groupOf = new Map(groups.flatMap(g => g.cardIds.map(id => [id, g] as const)))
   const nameOf = new Map(liabilities.map(a => [a.id, a.name]))
 

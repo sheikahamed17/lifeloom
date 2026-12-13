@@ -1,0 +1,48 @@
+name: Preview on the demo Worker
+
+# Builds a `preview/**` branch for Cloudflare and uploads it to the DEMO Worker
+# (pulse-demo) as a new version that gets NO traffic: `wrangler versions upload`,
+# never `deploy`. The upload prints a preview URL for that version, so a change
+# that only breaks on Workers (a Next.js or OpenNext upgrade) can be opened and
+# checked before it reaches production. Every command is scoped by
+# `-c wrangler.demo.toml`, so it can never touch production's Worker or data.
+
+on:
+  push:
+    branches: ['preview/**']
+
+concurrency:
+  group: preview-demo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build for Cloudflare (Next.js + OpenNext)
+        env:
+          NEXT_PUBLIC_VAPID_PUBLIC_KEY: ${{ vars.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+        run: pnpm cf:build
+
+      - name: Upload a no-traffic version to the demo Worker
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          command: versions upload --config wrangler.demo.toml --message "preview ${{ github.ref_name }} ${{ github.sha }}"

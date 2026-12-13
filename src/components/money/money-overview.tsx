@@ -21,6 +21,8 @@ import { useBudgets } from '@/hooks/use-budgets'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
 import { useMoneyMonths } from '@/hooks/use-money-months'
 import { useFxRates } from '@/hooks/use-fx-rates'
+import { useCardsAndDebts } from '@/hooks/use-cards-and-debts'
+import { limitPhrases } from '@/lib/loans'
 import { withYourShare, owedByPerson, owedTotal } from '@/lib/shares'
 import { computeBudgetProgress } from '@/lib/budget-exec'
 import { convertViaRates } from '@/lib/fx'
@@ -100,11 +102,16 @@ export function MonthSummary({ userId, onSelectCategory }: { userId: string; onS
     return latest && new Date().getTime() - new Date(latest.ends_at).getTime() <= 7 * 24 * 60 * 60 * 1000 ? latest : null
   }, [userId])
 
-  // What the closed row says about what is inside it. Every figure carries its name.
+  const { liabilities, groups } = useCardsAndDebts(userId)
+  const limits = useMemo(() => limitPhrases(groups, liabilities, (m, c) => formatMinor(m, c, 0)), [groups, liabilities])
+
+  // What the closed row says about what is inside it. Every figure carries its name;
+  // a card limit that is over is the one part in the attention colour.
   const inside = [
-    budgetState.total > 0 ? `${budgetState.onTrack} of ${budgetState.total} budgets on track` : null,
-    owed > 0 ? `${formatMinor(owed, primary, 0)} owed to you` : null,
-  ].filter(Boolean).join(', ')
+    budgetState.total > 0 ? { text: `${budgetState.onTrack} of ${budgetState.total} budgets on track`, over: false } : null,
+    owed > 0 ? { text: `${formatMinor(owed, primary, 0)} owed to you`, over: false } : null,
+    ...limits,
+  ].filter((p): p is { text: string; over: boolean } => p !== null)
 
   return (
     <div className={STACK}>
@@ -121,7 +128,16 @@ export function MonthSummary({ userId, onSelectCategory }: { userId: string; onS
         <CollapsibleTrigger className={cn(ROW, 'border-t')}>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="text-[15px] font-semibold">{open ? 'Hide budgets, debts and goals' : 'Budgets, debts and goals'}</span>
-            {inside && <span className="text-[13px] tabular-nums text-muted-foreground">{inside}</span>}
+            {inside.length > 0 && (
+              <span className="text-[13px] text-muted-foreground">
+                {inside.map((p, i) => (
+                  <span key={p.text}>
+                    {i > 0 && ', '}
+                    <span className={cn(p.over && 'font-medium text-warning')}>{p.text}</span>
+                  </span>
+                ))}
+              </span>
+            )}
           </span>
           <ChevronDown className={`size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} aria-hidden />
         </CollapsibleTrigger>

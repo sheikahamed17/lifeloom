@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { RecurringRuleRow } from '@/lib/dexie'
-import { limitGroups, planHold } from '@/lib/loans'
+import { limitGroups, limitPhrases, planHold, type LimitGroup } from '@/lib/loans'
 
 type Card = { id: string; name: string; type: 'liability'; liability_kind?: null; credit_limit?: number | null; limit_shared_with?: string | null; is_archived?: number }
 const cardA: Card = { id: 'a', name: 'Card A', type: 'liability', credit_limit: 10000000 }
@@ -70,5 +70,26 @@ describe('limitGroups: chains, loops and currencies', () => {
     const cards = [{ id: 'a', currency: 'INR', credit_limit: 1000000 }, { id: 'b', currency: 'USD', limit_shared_with: 'a' }]
     const [g] = limitGroups(cards, owed, [rule({ account_id: 'a', currency: 'USD', limit_hold: 5000 })])
     expect(g).toMatchObject({ cardIds: ['a'], owed: 100000, held: 0 })
+  })
+})
+
+describe('limitPhrases', () => {
+  const fmt = (m: number, c: string) => `${c} ${m / 100}`
+  const cards = [{ id: 'a', name: 'Card A', currency: 'INR' }, { id: 'c', name: 'Card C', currency: 'INR' }]
+  const g = (o: Partial<LimitGroup>): LimitGroup => ({ holderId: 'a', cardIds: ['a'], limit: 0, owed: 0, held: 0, available: 0, ...o })
+
+  it('says what is left of a single limit, without naming the card', () => {
+    expect(limitPhrases([g({ available: 3303900 })], cards, fmt)).toEqual([{ text: 'INR 33039 card limit left', over: false }])
+  })
+  it('says how far over it is', () => {
+    expect(limitPhrases([g({ available: -50000 })], cards, fmt)).toEqual([{ text: 'INR 500 over the card limit', over: true }])
+  })
+  it('names the card when there is more than one limit', () => {
+    expect(limitPhrases([g({ available: 100 }), g({ holderId: 'c', available: 200 })], cards, fmt).map(p => p.text))
+      .toEqual(['INR 1 card limit left on Card A', 'INR 2 card limit left on Card C'])
+  })
+  it('says nothing for no limits, or a card it cannot find', () => {
+    expect(limitPhrases([], cards, fmt)).toEqual([])
+    expect(limitPhrases([g({ holderId: 'gone' })], cards, fmt)).toEqual([])
   })
 })

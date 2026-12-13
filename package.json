@@ -108,7 +108,7 @@
     "eslint-config-next": "16.5.1",
     "fake-indexeddb": "^6.2.9",
     "fast-check": "^4.11.0",
-    "glob": "^14.0.6",
+    "glob": "^15.0.3",
     "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "serwist": "^9.6.0",

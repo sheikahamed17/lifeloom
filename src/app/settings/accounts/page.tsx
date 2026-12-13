@@ -93,12 +93,11 @@ function LimitFields({ idPrefix, limit, setLimit, shareId, setShareId, holders, 
             id={`${idPrefix}-limit`}
             value={limit}
             onChange={e => setLimit(e.target.value)}
-            placeholder="79,000"
             inputMode="decimal"
             aria-invalid={error || undefined}
             aria-describedby={error ? `${hintId} ${errId}` : hintId}
           />
-          {error && <p id={errId} role="alert" className="pt-1 text-[13px] font-medium text-warning">Type a number, like 79,000, or leave it blank.</p>}
+          {error && <p id={errId} role="alert" className="pt-1 text-[13px] font-medium text-warning">Type a number, like 50,000, or leave it blank.</p>}
         </FormField>
       )}
     </>
@@ -519,7 +518,7 @@ function AccountRowItem({
             aria-describedby={`${fid}-opening-hint${todayError ? ` ${fid}-opening-err` : ''}`}
             aria-invalid={todayError || undefined}
           />
-          {todayError && <p id={`${fid}-opening-err`} role="alert" className="pt-1 text-[13px] font-medium text-warning">Type a number, like 12,575 or -500.</p>}
+          {todayError && <p id={`${fid}-opening-err`} role="alert" className="pt-1 text-[13px] font-medium text-warning">Type a number, like 12,000 or -500.</p>}
         </FormField>
         {editKind === 'card' && (
           <LimitFields

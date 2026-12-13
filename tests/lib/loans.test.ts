@@ -93,7 +93,7 @@ describe('loanSummary', () => {
 })
 
 describe('instalment plans on a card', () => {
-  const plan = rule({ id: 'r-pods', amount: 196800, description: 'AirPods', account_id: 'card', end_condition_kind: 'count', end_count: 5, next_due_at: '2026-12-13T06:30:00.000Z', anchor_at: '2026-12-13T06:30:00.000Z' })
+  const plan = rule({ id: 'r-pods', amount: 200000, description: 'Headphones', account_id: 'card', end_condition_kind: 'count', end_count: 5, next_due_at: '2026-12-13T06:30:00.000Z', anchor_at: '2026-12-13T06:30:00.000Z' })
 
   it('are the active, ending money rules on that card', () => {
     const others = [
@@ -125,9 +125,9 @@ describe('nextMonthlyDue', () => {
 
 describe('instalmentRulePayload', () => {
   it('makes a monthly money rule on the card that ends after the payments left', () => {
-    const p = instalmentRulePayload({ name: ' AirPods ', amount: 196800, day: 13, paymentsLeft: 5, card: { id: 'card', currency: 'INR' }, categoryId: 'cat-emi' }, '2026-12-03T10:00:00.000Z', 'Asia/Kolkata')
+    const p = instalmentRulePayload({ name: ' Headphones ', amount: 200000, day: 13, paymentsLeft: 5, card: { id: 'card', currency: 'INR' }, categoryId: 'cat-emi' }, '2026-12-03T10:00:00.000Z', 'Asia/Kolkata')
     expect(p).toEqual({
-      amount: 196800, currency: 'INR', direction: 'out', category_id: 'cat-emi', description: 'AirPods',
+      amount: 200000, currency: 'INR', direction: 'out', category_id: 'cat-emi', description: 'Headphones',
       period: 'monthly', interval_count: 1, anchor_at: '2026-12-13T06:30:00.000Z', next_due_at: '2026-12-13T06:30:00.000Z',
       end_condition_kind: 'count', end_count: 5, end_until: null, occurrences_so_far: 0, is_active: 1,
       account_id: 'card', repays_loan_id: null, limit_hold: null,

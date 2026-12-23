@@ -30,6 +30,9 @@ export async function drainReceiptQueue({ processBlob, maxRetries }: DrainArgs):
   if (isDraining) return
   isDraining = true
   try {
+    // An item left 'processing' was in flight when the tab closed; the drain
+    // runs under a Web Lock and this guard, so queue it again.
+    await db.receipt_queue.where('status').equals('processing').modify({ status: 'queued' })
     const items = await db.receipt_queue.where('status').equals('queued').toArray()
     for (const item of items) {
       await db.receipt_queue.update(item.id, { status: 'processing' })

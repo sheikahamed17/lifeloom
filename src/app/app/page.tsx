@@ -71,7 +71,7 @@ import { keepBootstrapping } from '@/lib/category-bootstrap'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import type { Allocation } from '@/lib/split-transaction'
 import { planSplitOfExisting } from '@/lib/split-edit'
-import { drainVoiceQueue } from '@/lib/voice-queue'
+import { drainVoiceQueue, markVoiceShown, nextParsedVoice } from '@/lib/voice-queue'
 import { callVoiceApiStreaming } from '@/lib/voice-sse'
 import { drainReceiptQueue } from '@/lib/receipt-queue'
 import { callReceiptApiStreaming } from '@/lib/receipt-sse'
@@ -251,10 +251,13 @@ function AppPageInner() {
       withWebLock('pulse-voice-drain', async () => {
         await drainVoiceQueue({
           processBlob: async (blob) => {
-            // Background drain — events are ignored (no UI to update)
+            // Background drain: events are ignored (no UI to update). /api/voice
+            // saves nothing itself, so hand the result back: the queue keeps it
+            // until the effect below shows it (it used to be discarded here).
             const final = await callVoiceApiStreaming(blob, () => {})
             if (!final) throw new Error('voice drain failed')
-            return { ok: true }
+            setDrainTick(t => t + 1)
+            return { ok: true, result: { intent: final.intent, payload: final.payload, transcript: final.transcript } }
           },
           maxRetries: 3,
         })
@@ -290,6 +293,25 @@ function AppPageInner() {
     return () => window.removeEventListener('online', onOnline)
   }, [user])
 
+  // Surface a background-drained voice recording the way a live one is shown,
+  // one at a time and only when the chip slot is free. Taken off the queue
+  // first, so it is shown once.
+  useEffect(() => {
+    if (!user || draft !== null || parsing || queryPlan !== null) return
+    let cancelled = false
+    ;(async () => {
+      const next = await nextParsedVoice()
+      if (cancelled || !next) return
+      await markVoiceShown(next.id)
+      const { intent, payload, transcript } = next.result
+      // No chat help for a recording made earlier: keep its words in the field.
+      handleVoiceParsed(payload, transcript, intent === 'chat' ? undefined : intent)
+    })()
+    return () => { cancelled = true }
+    // handleVoiceParsed only calls state setters; drainTick re-runs this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, draft, parsing, queryPlan, drainTick])
+
   // Surface a background-drained receipt as the confirmation chip — one at a time,
   // only when the chip slot is free (never clobbers an active edit). Re-runs when
   // `draft` clears (after confirm/cancel) → pops the next drained draft.
@@ -322,6 +344,24 @@ function AppPageInner() {
 
   function handleAnswerResult(input: SpokenAnswerInput) {
     if (querySource === 'voice') speak(speakableAnswer(input))
+  }
+
+  // What a recording becomes: help for a chat, the words in the field when it
+  // couldn't be placed, a plan, an answer, or the confirmation chip.
+  function handleVoiceParsed(payload: unknown, transcript: string, intent?: string) {
+    if (intent === 'chat') {
+      setShowHelp(true)
+    } else if (!payload) {
+      setText(transcript)
+      setCaptureNotice('unplaced')
+    } else if (toAssistantPlan(payload)) {
+      showPlan(toAssistantPlan(payload)!, 'voice')
+    } else if (isQueryPlan(payload)) {
+      setQueryPlan(payload)
+      setQuerySource('voice')
+    } else {
+      setDraft(payload as ChipDraft)
+    }
   }
 
   function dismissQuery() {
@@ -962,21 +1002,7 @@ function AppPageInner() {
                   <VoiceRecorder
                     compact
                     disabled={captureBusy}
-                    onParsed={(payload, transcript, intent) => {
-                      if (intent === 'chat') {
-                        setShowHelp(true)
-                      } else if (!payload) {
-                        setText(transcript)
-                        setCaptureNotice('unplaced')
-                      } else if (toAssistantPlan(payload)) {
-                        showPlan(toAssistantPlan(payload)!, 'voice')
-                      } else if (isQueryPlan(payload)) {
-                        setQueryPlan(payload)
-                        setQuerySource('voice')
-                      } else {
-                        setDraft(payload as ChipDraft)
-                      }
-                    }}
+                    onParsed={handleVoiceParsed}
                   />
                   <ReceiptButton
                     disabled={captureBusy}

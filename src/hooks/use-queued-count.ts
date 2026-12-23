@@ -5,7 +5,8 @@ import { db } from '@/lib/dexie'
 
 /**
  * Hook to track count of queued and failed voice + receipt captures.
- * Returns the sum of voice_queue and receipt_queue items with status in ['queued', 'failed'].
+ * Returns the sum of voice_queue and receipt_queue items still waiting: queued,
+ * in flight, or failed.
  * Returns 0 while loading.
  */
 export function useQueuedCount(): number {
@@ -13,11 +14,11 @@ export function useQueuedCount(): number {
     async () => {
       const voiceCount = await db.voice_queue
         .where('status')
-        .anyOf(['queued', 'failed'])
+        .anyOf(['queued', 'transcribing', 'failed'])
         .count()
       const receiptCount = await db.receipt_queue
         .where('status')
-        .anyOf(['queued', 'failed'])
+        .anyOf(['queued', 'processing', 'failed'])
         .count()
       return voiceCount + receiptCount
     },

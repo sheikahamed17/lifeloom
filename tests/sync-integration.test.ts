@@ -70,8 +70,7 @@ function resetMockDb() {
 class MockQueryBuilder {
   private tableName: string
   private whereConditions: Array<[string, string, unknown]> = []
-  private orderCol: string | null = null
-  private orderDir: 'asc' | 'desc' = 'asc'
+  private orders: Array<[string, 'asc' | 'desc']> = []
   private limitN: number | null = null
 
   constructor(tableName: string) {
@@ -97,8 +96,7 @@ class MockQueryBuilder {
   }
 
   orderBy(col: string, dir: 'asc' | 'desc' = 'asc') {
-    this.orderCol = col
-    this.orderDir = dir
+    this.orders.push([col, dir])
     return this
   }
 
@@ -126,6 +124,11 @@ class MockQueryBuilder {
     for (const [col, op, val] of this.whereConditions) {
       filtered = filtered.filter(row => {
         if (op === '=') return row[col] === val
+        // Numbers compare as numbers (applied_at); a missing value never matches.
+        if (typeof val === 'number' && (op === '>' || op === '<')) {
+          if (typeof row[col] !== 'number') return false
+          return op === '>' ? (row[col] as number) > val : (row[col] as number) < val
+        }
         if (op === '>') return String(row[col]) > String(val)
         if (op === '<') return String(row[col]) < String(val)
         if (op === 'in') return (val as unknown[]).includes(row[col])
@@ -133,10 +136,17 @@ class MockQueryBuilder {
       })
     }
 
-    if (this.orderCol) {
-      const c = this.orderCol
-      filtered.sort((a, b) => String(a[c]) < String(b[c]) ? -1 : String(a[c]) > String(b[c]) ? 1 : 0)
-      if (this.orderDir === 'desc') filtered.reverse()
+    if (this.orders.length) {
+      const cmp = (x: unknown, y: unknown) => typeof x === 'number' && typeof y === 'number'
+        ? x - y
+        : String(x) < String(y) ? -1 : String(x) > String(y) ? 1 : 0
+      filtered.sort((a, b) => {
+        for (const [c, dir] of this.orders) {
+          const d = cmp(a[c], b[c])
+          if (d !== 0) return dir === 'desc' ? -d : d
+        }
+        return 0
+      })
     }
 
     if (this.limitN != null) filtered = filtered.slice(0, this.limitN)
@@ -1080,6 +1090,95 @@ describe('/api/sync — ops that used to break sync for every device', () => {
       expect(res.new_ops_from_server.map((o: { id: string }) => o.id)).toEqual(['op-seed'])
       const other = await callSync({ device_id: 'd2', new_ops: [] })
       expect(other.new_ops_from_server.map((o: { id: string }) => o.id)).toEqual(['op-seed'])
+    })
+  })
+})
+
+describe('/api/sync — pull by arrival (pull_cursor)', () => {
+  const note = (userId: string, id: string, hlc: string, device = 'd1') => ({
+    id, hlc, device_id: device, user_id: userId, entity_kind: 'note', entity_id: id, op_type: 'create' as const,
+    payload: { body: id, occurred_at: '2026-11-20T10:00:00.000Z', source: 'manual', tags: [] }, schema_version: 1,
+  })
+  const at = (ms: number, dev = 'd1') => `${String(ms).padStart(16, '0')}-000000-${dev}`
+  const START = '0000000000000000~'
+  const ids = (res: { new_ops_from_server: Array<{ id: string }> }) => res.new_ops_from_server.map(o => o.id)
+
+  it('sends another device an edit made offline long before its cursor (the HLC cursor never did)', async () => {
+    await withTestUser(async ({ userId, callSync }) => {
+      const now = Date.now()
+      // A syncs its own recent edit; its cursors move past "50 minutes ago".
+      await callSync({ device_id: 'A', pull_cursor: START, new_ops: [note(userId, 'a-1', at(now - 30 * 60_000, 'A'), 'A')] })
+      // Age that arrival past the settle window, as if A synced a while ago.
+      mockDbInstance.op_log[0].applied_at = now - 10 * 60_000
+      const a1 = await callSync({ device_id: 'A', pull_cursor: START, last_synced_hlc: undefined, new_ops: [] })
+      expect(ids(a1)).toEqual(['a-1'])
+      const hlcCursor = (await callSync({ device_id: 'A', new_ops: [] })).server_hlc
+      // B was offline and comes back with a note written 50 minutes ago.
+      await callSync({ device_id: 'B', pull_cursor: START, new_ops: [note(userId, 'b-offline', at(now - 50 * 60_000, 'B'), 'B')] })
+      // By arrival, A is sent it.
+      const a2 = await callSync({ device_id: 'A', pull_cursor: a1.pull_cursor, new_ops: [] })
+      expect(ids(a2)).toContain('b-offline')
+      // The HLC cursor (an older app) is past it.
+      const legacy = await callSync({ device_id: 'A', last_synced_hlc: hlcCursor, new_ops: [] })
+      expect(ids(legacy)).not.toContain('b-offline')
+    })
+  })
+
+  it('pages a long history, PULL_PAGE at a time, with nothing missed or repeated', async () => {
+    await withTestUser(async ({ userId, callSync }) => {
+      const old = Date.now() - 3_600_000
+      for (let i = 0; i < 1200; i++) {
+        mockDbInstance.op_log.push({ id: `op-${String(i).padStart(4, '0')}`, user_id: userId, hlc: at(old + i), device_id: 'd1', entity_kind: 'note', entity_id: `n${i}`, op_type: 'create', payload: '{"body":"x"}', schema_version: 1, applied_at: old + Math.floor(i / 7) })
+      }
+      const seen: string[] = []
+      let cursor = START
+      const pages: number[] = []
+      for (let round = 0; round < 10; round++) {
+        const res = await callSync({ device_id: 'd2', pull_cursor: cursor, new_ops: [] })
+        pages.push(res.new_ops_from_server.length)
+        seen.push(...ids(res))
+        cursor = res.pull_cursor
+        if (!res.more_to_pull) break
+      }
+      expect(pages).toEqual([500, 500, 200])
+      expect(new Set(seen).size).toBe(1200)
+      expect(seen).toHaveLength(1200)
+    })
+  })
+
+  it('pages through more ops stored in one millisecond than fit in a page (the demo seed)', async () => {
+    await withTestUser(async ({ userId, callSync }) => {
+      const t = Date.now() - 3_600_000
+      for (let i = 0; i < 700; i++) {
+        mockDbInstance.op_log.push({ id: `s-${String(i).padStart(4, '0')}`, user_id: userId, hlc: at(t + i), device_id: 'seed', entity_kind: 'note', entity_id: `s${i}`, op_type: 'create', payload: '{"body":"x"}', schema_version: 1, applied_at: t })
+      }
+      const first = await callSync({ device_id: 'd2', pull_cursor: START, new_ops: [] })
+      expect(first.more_to_pull).toBe(true)
+      const second = await callSync({ device_id: 'd2', pull_cursor: first.pull_cursor, new_ops: [] })
+      expect(first.new_ops_from_server.length + second.new_ops_from_server.length).toBe(700)
+      expect(new Set([...ids(first), ...ids(second)]).size).toBe(700)
+      expect(second.more_to_pull).toBe(false)
+    })
+  })
+
+  it('never moves the cursor past the last minute, so an op still being stored is sent next time', async () => {
+    await withTestUser(async ({ userId, callSync }) => {
+      const now = Date.now()
+      const res = await callSync({ device_id: 'd1', pull_cursor: START, new_ops: [note(userId, 'fresh', at(now - 1000))] })
+      expect(ids(res)).toEqual(['fresh'])
+      expect(res.pull_cursor < `${String(now - 59_000).padStart(16, '0')}~`).toBe(true)
+      // The overlap is re-sent (the device skips it by id).
+      const again = await callSync({ device_id: 'd1', pull_cursor: res.pull_cursor, new_ops: [] })
+      expect(ids(again)).toEqual(['fresh'])
+      expect(again.more_to_pull).toBe(false)
+    })
+  })
+
+  it('answers a pull cursor that is not one with a 400', async () => {
+    await withTestUser(async () => {
+      const { POST } = await import('../src/app/api/sync/route')
+      const res = await POST(new Request('http://localhost/api/sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ device_id: 'd', pull_cursor: 'garbage', new_ops: [] }) }))
+      expect(res.status).toBe(400)
     })
   })
 })

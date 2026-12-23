@@ -235,6 +235,21 @@ async function writeLastSyncedHlc(hlc: string) {
   await db.sync_meta.put({ key: 'last_synced_hlc', value: hlc })
 }
 
+// Where this device is in the server's arrival order (src/lib/sync-server.ts).
+// A device updating from the HLC cursor has none yet, so it pulls its whole
+// history once, a page at a time: ops it already has are skipped by id, and ops
+// the old cursor had skipped (another device's offline edits) arrive at last.
+const PULL_CURSOR_KEY = 'pull_cursor'
+const PULL_START = '0000000000000000~'
+
+async function readPullCursor(): Promise<string> {
+  return (await db.sync_meta.get(PULL_CURSOR_KEY))?.value ?? PULL_START
+}
+
+async function writePullCursor(cursor: string) {
+  await db.sync_meta.put({ key: PULL_CURSOR_KEY, value: cursor })
+}
+
 // Ops sent per request (the server handles at most 50 per request too, the
 // batch size this codebase treats as safe for D1). A bigger backlog goes over in
 // turns, up to SYNC_MAX_ROUNDS per call; the next sync carries on from there.
@@ -258,6 +273,7 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
   const allPending = await getPendingOps()
   const pending = allPending.slice(0, SYNC_BATCH)
   const lastSyncedHlc = await readLastSyncedHlc()
+  const pullCursor = await readPullCursor()
 
   const res = await fetch('/api/sync', {
     method: 'POST',
@@ -265,6 +281,7 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
     body: JSON.stringify({
       device_id: deviceId,
       last_synced_hlc: lastSyncedHlc,
+      pull_cursor: pullCursor,
       new_ops: pending,
     }),
   })
@@ -275,6 +292,8 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
 
   const body = await res.json() as {
     server_hlc: string
+    pull_cursor?: string
+    more_to_pull?: boolean
     new_ops_from_server: Op[]
     applied_ack: string[]
     rejected?: Array<{ id: string; reason: string }>
@@ -302,8 +321,10 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
   await markSynced([...body.applied_ack, ...body.new_ops_from_server.map(o => o.id)])
   if (body.rejected?.length) await recordRejected(body.rejected)
   await writeLastSyncedHlc(body.server_hlc)
+  if (body.pull_cursor) await writePullCursor(body.pull_cursor)
 
-  // Another round only if this one made progress and more is waiting.
-  const more = allPending.length > pending.length && body.applied_ack.length > 0
+  // Another round only if this one made progress and more is waiting: more to
+  // push, or a full page pulled with more behind it.
+  const more = (allPending.length > pending.length && body.applied_ack.length > 0) || body.more_to_pull === true
   return { applied: body.applied_ack.length, received, more }
 }

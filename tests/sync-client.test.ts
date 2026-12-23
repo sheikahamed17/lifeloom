@@ -152,6 +152,28 @@ describe('pushPullOnce', () => {
     expect(sizes).toEqual([50, 50, 20])
     fetchSpy.mockRestore()
   })
+
+  it('pulls by arrival: starts from the beginning, keeps the cursor it is given, and asks again while more_to_pull', async () => {
+    const sent: Array<string | undefined> = []
+    const cursors = ['0000001766000000000~op-500', '0000001766000000500~op-900']
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String((init as RequestInit).body)) as { pull_cursor?: string }
+      sent.push(body.pull_cursor)
+      const i = sent.length - 1
+      return new Response(JSON.stringify({
+        server_hlc: '0000000000000001-000000-s', new_ops_from_server: [], applied_ack: [],
+        pull_cursor: cursors[Math.min(i, 1)], more_to_pull: i === 0,
+      }))
+    })
+    await pushPullOnce({ userId: 'u1' })
+    // A device with no pull cursor yet (one updating from the HLC cursor) starts at the beginning.
+    expect(sent).toEqual(['0000000000000000~', cursors[0]])
+    expect((await db.sync_meta.get('pull_cursor'))?.value).toBe(cursors[1])
+    // The next sync carries on from the stored cursor.
+    await pushPullOnce({ userId: 'u1' })
+    expect(sent[2]).toBe(cursors[1])
+    fetchSpy.mockRestore()
+  })
 })
 
 describe('applyLocalOp — Phase 1 entity kinds', () => {

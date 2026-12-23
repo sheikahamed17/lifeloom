@@ -12,7 +12,7 @@ Ask *"how much did I spend on food this month?"* out loud and hear the answer. S
 [![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev)
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers%20%C2%B7%20D1%20%C2%B7%20R2-F38020?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com)
 [![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa&logoColor=white)](#install-it)
-[![Tests](https://img.shields.io/badge/tests-1599%20passing-3FB950)](#testing)
+[![Tests](https://img.shields.io/badge/tests-1850%20passing-3FB950)](#testing)
 [![Release](https://img.shields.io/github/v/release/sheikahamed17/lifeloom?color=6E7BFF&label=release)](https://github.com/sheikahamed17/lifeloom/releases)
 
 <br/>
@@ -95,6 +95,11 @@ Plus two non-finance domains that round out daily self-tracking: 🔥 **Habits &
 - **Split transactions.** Allocate one payment across several categories; each part flows into budgets and analytics as a normal entry. Split works on a new capture or on an entry you've already saved (open it, then *Split*): the saved entry becomes the first part and keeps its receipt and history.
 - **Shared expenses.** Share an entry with named people ("rent 20000 split with Arun"); spend, budgets, analytics and the digest count your share while balances keep the full payment. Settings → People shows who owes you; "Arun paid me 10000" or *Mark paid* tops up an account without recording income.
 - **Cards & debts.** A per-card view: what's owed now, this month's spend charged to it, and the last payment made.
+- **Card bill payments.** Mark a bank payment as paying a card's bill (from Needs you, or the entry's menu): it lowers what the card owes and never counts as spending, so the card's purchases count once.
+- **Loans and card instalment plans.** An account can be a loan, and a recurring rule (or an entry's *EMI on…*) pays it down. Cards & debts shows each loan's payments left, when it ends and what's left to pay. *Add an instalment plan* on a card creates its monthly EMI rule, and the card lists its active plans.
+- **Credit limits.** Give a card its limit, or let two cards from one bank share one. Cards & debts shows what's available after what the cards owe and what instalment plans hold, and warns when a card is over its limit.
+- **Recurring rules with an account and an end.** A rule's entries land on the account it names, and it can end after N payments or on a date; Settings → Recurring edits each rule and lists the ended ones.
+- **One entry per payment.** A bank alert and a recurring rule's entry for the same payment (same amount and direction, within 3 days, on a matching account) become one entry, whichever arrives second. Account forms ask for today's figure: the balance today, what a card owes today, or what's left to pay on a loan.
 - **Salary reminder.** An opt-in monthly nudge on the last working day to log income that arrives with no email trail.
 - **Payday months.** If your salary arrives on the last working day of the month, turn on *Start each month on payday* (Settings → Preferences → Money month). "This month" then runs from one payday to the next on Money home, in budgets and budget alerts, card spend, the money list, analytics and answers like "how much did I spend this month?". If a salary (income in a category with "Salary" in its name) is logged up to 7 days early, say before a holiday, the month starts on that day. Nothing is rewritten, so switching it off regroups your history straight back into calendar months.
 - **Manual exchange rates.** Money is multi-currency with daily ECB FX; for any currency the ECB feed doesn't list, set your own `1 EUR = N` rate so those amounts still convert into your primary currency.
@@ -217,7 +222,7 @@ src/
   app/            # Next App Router — routes, API handlers, pages (/app, /analytics, /insights, /settings/*)
   lib/            # sync engine, agents, ingest, auth/email, pure helpers (unit-tested)
   components/     # UI in feature folders: ui (shadcn), layout, capture, money, tasks, learning, notes, insights, charts, shared…
-migrations/       # D1 schema, applied in order 0001 → 0032
+migrations/       # D1 schema, applied in order 0001 → 0038
 scripts/          # icon generation, service-worker build, router eval, VAPID keygen
 tests/            # vitest suites (agents, api routes, sync, lib)
 docs/architecture/ # the three README diagrams (SVG, light and dark)

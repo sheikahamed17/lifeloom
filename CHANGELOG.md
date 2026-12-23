@@ -9,7 +9,30 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
+Merged to `main` since 1.9.0 (#49 to #73). Migrations `0034`–`0038`, applied by the deploy workflows.
+
+### Added
+- **Payday months.** Settings → Preferences → Money month → *Start each month on payday* (off by default). "This month" then runs from the last working day of the month before, or from a salary logged up to 7 days earlier, on Money home, budgets and budget alerts, card spend, the money list, analytics and answers. "This month so far" in answers and assistant plans follows it too. Nothing is rewritten, so turning it off regroups history into calendar months. Migration `0034_user_prefs_payday_month.sql`. ([#55](https://github.com/sheikahamed17/lifeloom/pull/55), [#57](https://github.com/sheikahamed17/lifeloom/pull/57))
+- **Recurring rules carry an account and an end.** A money rule's entries go on the account it names, and a rule can end after N more payments or on a date. Settings → Recurring has an edit form for each rule, shows the payments left, and lists ended rules separately; giving one more payments restarts it from its next date. Migration `0035_recurring_account.sql`. ([#58](https://github.com/sheikahamed17/lifeloom/pull/58))
+- **Card bill payments.** A bank payment can be marked as paying a card's bill (Needs you → *Paying a card bill*, or the entry's menu). It lowers what the card owes and is never spending, so the card's purchases count once. An account can also change type. Migration `0036_money_pays_account.sql`. ([#59](https://github.com/sheikahamed17/lifeloom/pull/59))
+- **Loans and card instalment plans.** An account can be a Loan; a recurring rule or an entry's *EMI on…* pays it down, and Cards & debts shows payments left, the end date and what's left to pay. *Add an instalment plan* on a card creates its monthly EMI rule. Migration `0037_loans.sql`. ([#62](https://github.com/sheikahamed17/lifeloom/pull/62))
+- **Credit limits,** shared between cards from one bank, and what instalment plans hold on them. Cards & debts shows what's available or how far over the limit a card is, and on a phone the closed *Budgets, debts and goals* row says the card limit left. Migration `0038_credit_limits.sql`. ([#64](https://github.com/sheikahamed17/lifeloom/pull/64), [#72](https://github.com/sheikahamed17/lifeloom/pull/72))
+- **The live demo shows payday months:** each reset turns them on and dates the sample salary on the current payday, and also undoes settings visitors changed. ([#56](https://github.com/sheikahamed17/lifeloom/pull/56))
+- **`DESIGN.md` and `team-rules.md`** hold the "quiet ledger" look and the project's own design rules; `CLAUDE.md` imports both. ([#52](https://github.com/sheikahamed17/lifeloom/pull/52))
+
+### Changed
+- **One entry per payment (twin check).** An imported bank alert and a recurring rule's entry for the same payment (same amount and direction, within 3 days, on a compatible account) become one entry, whichever arrives second. No migration. ([#63](https://github.com/sheikahamed17/lifeloom/pull/63))
+- **Account forms ask for today's figure:** the balance today, what a card owes today, or what's left to pay on a loan, instead of a figure from the day the account started. ([#63](https://github.com/sheikahamed17/lifeloom/pull/63))
+- **Next.js 16.5.1 with OpenNext Cloudflare 1.21.0.** A `preview/**` branch is now built and uploaded to the demo Worker as a version with no traffic, to check an upgrade before it goes live. ([#73](https://github.com/sheikahamed17/lifeloom/pull/73))
+- Examples, placeholders and tests use made-up card digits and figures. ([#60](https://github.com/sheikahamed17/lifeloom/pull/60), [#61](https://github.com/sheikahamed17/lifeloom/pull/61), [#71](https://github.com/sheikahamed17/lifeloom/pull/71))
+
+### Fixed
+- **Money home on phones:** the grouped Needs you row no longer runs past a 320 px screen, and its buttons' spoken names start with their visible words. ([#53](https://github.com/sheikahamed17/lifeloom/pull/53))
+- **Edit forms:** the empty credit-limit and held-on-limit fields no longer show an example figure that looked saved. ([#71](https://github.com/sheikahamed17/lifeloom/pull/71))
+- **Next.js 16.5.0** made every route answer 500 on Workers; it was reverted, and 16.5.1 came back together with the OpenNext release that supports it. ([#69](https://github.com/sheikahamed17/lifeloom/pull/69), [#73](https://github.com/sheikahamed17/lifeloom/pull/73))
+
 ### Security
+- **Dependency advisories:** cross-spawn raised to 7.1 (critical, lint-time only), terser and minimatch pinned past this month's advisories (build-time only), plus Dependabot minor and patch updates. ([#54](https://github.com/sheikahamed17/lifeloom/pull/54), [#68](https://github.com/sheikahamed17/lifeloom/pull/68), [#50](https://github.com/sheikahamed17/lifeloom/pull/50), [#51](https://github.com/sheikahamed17/lifeloom/pull/51), [#67](https://github.com/sheikahamed17/lifeloom/pull/67), [#70](https://github.com/sheikahamed17/lifeloom/pull/70))
 - **Static files now get security headers.** Files served straight from Workers static assets (built JavaScript and CSS, icons, the manifest, `sw.js`) never reach `next.config.ts`, so they were sent without the headers pages get. A new `public/_headers` adds `X-Content-Type-Options: nosniff`, `Strict-Transport-Security` and `Referrer-Policy` to them.
 
 ### Performance

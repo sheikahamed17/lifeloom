@@ -73,6 +73,10 @@ overrides:
   # minimatch 11.0.6-11.0.9 (GHSA-3924-r96c-gp9w, low): a proto key in the matcher cache.
   # Build-time only (glob). Also raises the 10.x redirect above to the fixed release.
   'minimatch@11': '^11.0.10'
+  # 2026-12-23: semver 7.0.0-7.8.5 (ReDoS in range parsing, moderate): @serwist/next and
+  # @serwist/turbopack pin 7.8.5. Build-time only, never in the Worker. Scoped to 7.x;
+  # the 6.x copy is not affected.
+  'semver@7': '^7.8.6'
   # deepmerge (low, no patched release) came only from the shadcn CLI's registry code.
   # The app needed just shadcn's stylesheet, now vendored as src/app/shadcn-tailwind.css,
   # so `shadcn` is no longer a dependency; run it with `pnpm dlx shadcn@4 add <name>`.

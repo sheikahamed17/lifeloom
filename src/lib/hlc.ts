@@ -59,3 +59,27 @@ export function receiveHlc(local: Hlc, remote: Hlc, physicalMsNow: number): Hlc 
   }
   return { physicalMs: maxPhysical, logical: 0, deviceId: local.deviceId }
 }
+
+// ── Keeping this device's clock honest ───────────────────────────────────────
+// A remote HLC further ahead of this device's wall clock than this is not
+// merged: one peer with a clock far ahead would otherwise drag every later edit
+// here ahead with it (the server already refuses ops more than a day ahead).
+export const MAX_RECEIVE_AHEAD_MS = 60 * 60 * 1000
+// A stored local HLC more than this ahead of the wall clock came from a clock
+// that was wrong once and has since been fixed. Ticking from it would stamp
+// every later edit that far ahead, and the server holds back ops more than a
+// day ahead (src/lib/sync-server.ts), so nothing from this device would reach
+// the others until real time caught up.
+export const MAX_LOCAL_AHEAD_MS = 24 * 60 * 60 * 1000
+
+/** The local HLC after seeing `remote` (an op pulled from the server). */
+export function mergeRemoteHlc(local: Hlc, remote: Hlc, physicalMsNow: number): Hlc {
+  if (remote.physicalMs > physicalMsNow + MAX_RECEIVE_AHEAD_MS) return local
+  if (compareHlc({ ...remote, deviceId: local.deviceId }, local) <= 0) return local
+  return receiveHlc(local, remote, physicalMsNow)
+}
+
+/** The HLC to tick from: the stored one, unless it is further ahead than any honest clock. */
+export function tickBase(stored: Hlc, physicalMsNow: number): Hlc {
+  return stored.physicalMs > physicalMsNow + MAX_LOCAL_AHEAD_MS ? createHlc(stored.deviceId, physicalMsNow) : stored
+}

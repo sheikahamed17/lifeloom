@@ -8,6 +8,7 @@ import { makeGroqClient } from '@/lib/agents/llm-client'
 import { parseReceiptImage } from '@/lib/agents/receipt-agent'
 import { sniffImageType } from '@/lib/image-sniff'
 import { AI_RATE_RULES, consumeRateLimit } from '@/lib/rate-limit'
+import { isDemoMode } from '@/lib/demo'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,6 +52,14 @@ export async function POST(req: Request) {
   const session = await getSession(req)
   if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   const userId = session.user.id
+
+  // The public demo shares one user among every visitor and would spend the
+  // instance's Groq quota and fill its R2 bucket with uploads no reset wipes,
+  // so receipt reading is off there, like voice, ingest and push. Checked before
+  // the upload is read.
+  if (isDemoMode(getCloudflareContext().env as { DEMO_MODE?: string })) {
+    return NextResponse.json({ error: 'disabled_in_demo' }, { status: 403 })
+  }
 
   const formData = await req.formData().catch(() => null)
   if (!formData) return NextResponse.json({ error: 'expected multipart/form-data' }, { status: 400 })

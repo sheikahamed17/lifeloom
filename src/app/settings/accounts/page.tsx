@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Archive, Pencil, Star } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useArchivedAccounts } from '@/hooks/use-archived-accounts'
 import { useMoneyEntries } from '@/hooks/use-money-entries'
@@ -148,7 +148,7 @@ function AccountsPageInner() {
   const [newLimitError, setNewLimitError] = useState(false)
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { PageShell } from '@/components/layout/page-shell'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { BarTrend } from '@/components/charts/bar-trend'
@@ -36,7 +36,7 @@ export default function AnalyticsPage() {
   const [bucket, setBucket] = useState<'week' | 'month'>('month')
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

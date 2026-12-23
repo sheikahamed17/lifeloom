@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { BellRing, Check } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
 import { usePushSubscription } from '@/hooks/use-push-subscription'
 import { pushTestMessage, type PushTestResult } from '@/lib/push-test-message'
@@ -54,7 +54,7 @@ export default function PreferencesPage() {
   const previousPrefsRef = useRef(prefs)
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

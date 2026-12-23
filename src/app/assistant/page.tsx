@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Send } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { buildAgentHistory } from '@/lib/assistant'
 import type { AssistantTurn } from '@/lib/assistant'
 import { loadThread, saveThread } from '@/lib/assistant-storage'
@@ -68,7 +68,7 @@ function AssistantPageInner() {
   }
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) { router.replace('/login'); return }
       const uid = res.data.user.id
       // Load the persisted thread (local-only, not synced) together with the user

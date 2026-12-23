@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowUp, CircleHelp, Loader2, PenLine, Plus, X } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { LockGate } from '@/components/layout/lock-gate'
 import { AppHeader } from '@/components/layout/app-header'
 import { ReviewQueue } from '@/components/money/review-queue'
@@ -217,7 +217,7 @@ function AppPageInner() {
   }, [notesSearchInputValue])
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUser({ id: res.data.user.id, email: res.data.user.email })
     })

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { PageShell } from '@/components/layout/page-shell'
 import { InsightCard } from '@/components/insights/insight-card'
 import { Empty, EmptyDescription } from '@/components/ui/empty'
@@ -17,7 +17,7 @@ export default function InsightDetailPage() {
   const insight = insights.find(i => i.id === params.id)
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

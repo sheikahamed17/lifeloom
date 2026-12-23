@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { db } from '@/lib/dexie'
 import { applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import { buildBackup, parseBackup, moneyEntriesToCsv } from '@/lib/data-export'
@@ -44,7 +44,7 @@ export default function DataPage() {
   const [pendingOps, setPendingOps] = useState<Op[] | null>(null)
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

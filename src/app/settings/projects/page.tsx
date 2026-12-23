@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Archive, ArchiveRestore, Trash2 } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { useProjects } from '@/hooks/use-projects'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
 import { cn } from '@/lib/utils'
@@ -46,7 +46,7 @@ function ProjectsPageInner() {
   const [newColor, setNewColor] = useState<string>(PALETTE[0])
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

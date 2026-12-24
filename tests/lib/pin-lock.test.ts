@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import fc from 'fast-check'
-import { setPin, verifyPin, isPinSet, clearPin, shouldRelock, type PinStore } from '@/lib/pin-lock'
+import { setPin, verifyPin, isPinSet, clearPin, shouldRelock, isLockedPath, type PinStore } from '@/lib/pin-lock'
 
 function memStore(): PinStore {
   const m = new Map<string, string>()
@@ -49,5 +49,19 @@ describe('pin-lock', () => {
     expect(shouldRelock(null, 1000)).toBe(true)
     expect(shouldRelock(1000, 1000 + 60_000)).toBe(false)      // within 5-min default
     expect(shouldRelock(1000, 1000 + 6 * 60_000)).toBe(true)   // beyond 5 min
+  })
+})
+
+describe('isLockedPath', () => {
+  it('covers every page but sign-in and setup', () => {
+    for (const p of ['/', '/app', '/assistant', '/settings', '/settings/accounts', '/analytics', '/journal', '/habits', '/insights/abc']) {
+      expect(isLockedPath(p), p).toBe(true)
+    }
+    for (const p of ['/login', '/login/verify', '/setup', '/setup/step-2']) {
+      expect(isLockedPath(p), p).toBe(false)
+    }
+    // Look-alikes aren't the public pages.
+    expect(isLockedPath('/loginx')).toBe(true)
+    expect(isLockedPath(null)).toBe(true)
   })
 })

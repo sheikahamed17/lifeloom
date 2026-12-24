@@ -2,6 +2,15 @@ const STORAGE_KEY = 'pulse.pin'
 const ITERATIONS = 210_000
 const RELOCK_MS = 5 * 60_000
 
+// Pages a PIN never covers: signing in and the first-run wizard have no data.
+const UNLOCKED_PREFIXES = ['/login', '/setup']
+
+/** Whether the PIN lock covers this page: every page but sign-in and setup. */
+export function isLockedPath(pathname: string | null): boolean {
+  if (!pathname) return true
+  return !UNLOCKED_PREFIXES.some(p => pathname === p || pathname.startsWith(`${p}/`))
+}
+
 export interface PinStore {
   getItem(key: string): string | null
   setItem(key: string, value: string): void

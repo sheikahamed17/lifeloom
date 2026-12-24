@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { ServiceWorkerRegistrar } from '@/components/providers/service-worker-registrar'
 import { DemoBanner } from '@/components/layout/demo-banner'
+import { LockGate } from '@/components/layout/lock-gate'
 import { BackgroundSync } from '@/components/providers/background-sync'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/sonner'
@@ -30,7 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <BackgroundSync />
         <TooltipProvider>
           <DemoBanner />
-          {children}
+          <LockGate>{children}</LockGate>
         </TooltipProvider>
         <Toaster />
       </body>

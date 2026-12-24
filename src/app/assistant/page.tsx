@@ -14,7 +14,6 @@ import { QueryAnswerCard } from '@/components/capture/query-answer-card'
 import { QueryTaskListAnswer, QueryLearningListAnswer, QueryNotesListAnswer } from '@/components/capture/query-answers'
 import type { QueryPlan } from '@/lib/query-plans'
 import { isQueryPlan } from '@/lib/query-plans'
-import { LockGate } from '@/components/layout/lock-gate'
 import { PageShell } from '@/components/layout/page-shell'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
@@ -335,9 +334,7 @@ function AssistantLoading() {
 export default function AssistantPage() {
   return (
     <Suspense fallback={<AssistantLoading />}>
-      <LockGate>
-        <AssistantPageInner />
-      </LockGate>
+      <AssistantPageInner />
     </Suspense>
   )
 }

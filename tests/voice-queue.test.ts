@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import { db, resetDb } from '@/lib/dexie'
-import { enqueueVoice, drainVoiceQueue, __resetDrainGuardForTests } from '@/lib/voice-queue'
+import { enqueueVoice, drainVoiceQueue, nextParsedVoice, markVoiceShown, __resetDrainGuardForTests } from '@/lib/voice-queue'
 
 describe('voice-queue', () => {
   beforeEach(async () => { await resetDb(); __resetDrainGuardForTests() })
@@ -60,4 +60,35 @@ describe('voice-queue', () => {
     const items = await db.voice_queue.toArray()
     expect(items[0].status).toBe('done')
   })
+
+  it('keeps what a queued recording was read as until the app shows it (it used to be thrown away)', async () => {
+    await enqueueVoice(new Blob(['spent 80 on chai']))
+    const result = { intent: 'money', payload: { amount: 8000, currency: 'INR', direction: 'out' }, transcript: 'spent 80 on chai' }
+    await drainVoiceQueue({ processBlob: vi.fn().mockResolvedValue({ ok: true, result }), maxRetries: 3 })
+    const next = await nextParsedVoice()
+    expect(next?.result).toEqual(result)
+    await markVoiceShown(next!.id)
+    expect(await nextParsedVoice()).toBeNull()
+    expect(await db.voice_queue.count()).toBe(0)
+  })
+
+  it('hands back parsed recordings oldest first', async () => {
+    const a = await enqueueVoice(new Blob(['a']))
+    await db.voice_queue.update(a, { created_at: '2026-12-01T10:00:00.000Z' })
+    const b = await enqueueVoice(new Blob(['b']))
+    await db.voice_queue.update(b, { created_at: '2026-12-01T09:00:00.000Z' })
+    let n = 0
+    await drainVoiceQueue({ processBlob: async () => ({ ok: true, result: { payload: null, transcript: `t${++n}` } }), maxRetries: 3 })
+    expect((await nextParsedVoice())?.id).toBe(b)
+  })
+
+  it('queues again an item left in flight when the tab closed', async () => {
+    const id = await enqueueVoice(new Blob(['x']))
+    await db.voice_queue.update(id, { status: 'transcribing' })
+    const proc = vi.fn().mockResolvedValue({ ok: true })
+    await drainVoiceQueue({ processBlob: proc, maxRetries: 3 })
+    expect(proc).toHaveBeenCalledTimes(1)
+    expect((await db.voice_queue.get(id))?.status).toBe('done')
+  })
 })
+

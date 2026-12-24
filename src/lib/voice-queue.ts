@@ -11,8 +11,12 @@ export async function enqueueVoice(blob: Blob): Promise<string> {
   return id
 }
 
+export type VoiceResult = { intent?: string; payload: unknown; transcript: string }
+
 type DrainArgs = {
-  processBlob: (blob: Blob) => Promise<{ ok: boolean }>
+  // `result` is what /api/voice read from the recording. /api/voice saves
+  // nothing itself, so the drain keeps it ('parsed') until the app shows it.
+  processBlob: (blob: Blob) => Promise<{ ok: boolean; result?: VoiceResult }>
   maxRetries: number
 }
 
@@ -29,12 +33,16 @@ export async function drainVoiceQueue({ processBlob, maxRetries }: DrainArgs): P
   if (isDraining) return
   isDraining = true
   try {
+    // An item left 'transcribing' was in flight when the tab closed. The drain
+    // runs under a Web Lock (one tab at a time) and this guard, so nothing else
+    // is working on it now: queue it again instead of leaving it there forever.
+    await db.voice_queue.where('status').equals('transcribing').modify({ status: 'queued' })
     const items = await db.voice_queue.where('status').equals('queued').toArray()
     for (const item of items) {
       await db.voice_queue.update(item.id, { status: 'transcribing' })
       try {
-        await processBlob(item.blob)
-        await db.voice_queue.update(item.id, { status: 'done' })
+        const { result } = await processBlob(item.blob)
+        await db.voice_queue.update(item.id, result ? { status: 'parsed', result } : { status: 'done' })
       } catch (err) {
         const nextCount = item.retry_count + 1
         const failed = nextCount >= maxRetries
@@ -49,3 +57,16 @@ export async function drainVoiceQueue({ processBlob, maxRetries }: DrainArgs): P
     isDraining = false
   }
 }
+
+/** The oldest recording read back in the background and not shown yet. */
+export async function nextParsedVoice(): Promise<{ id: string; result: VoiceResult } | null> {
+  const parsed = await db.voice_queue.where('status').equals('parsed').sortBy('created_at')
+  const item = parsed.find(p => p.result)
+  return item?.result ? { id: item.id, result: item.result } : null
+}
+
+/** The recording has been shown: drop it, blob and all. */
+export async function markVoiceShown(id: string): Promise<void> {
+  await db.voice_queue.delete(id)
+}
+

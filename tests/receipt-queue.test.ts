@@ -94,4 +94,15 @@ describe('receipt-queue', () => {
     const items = await db.receipt_queue.toArray()
     expect(items[0].status).toBe('done')
   })
+
+  it('queues again an item left processing when the tab closed', async () => {
+    await enqueueReceipt(new Blob(['img']))
+    const [item] = await db.receipt_queue.toArray()
+    await db.receipt_queue.update(item.id, { status: 'processing' })
+    const processBlob = vi.fn().mockResolvedValue({ ok: true })
+    await drainReceiptQueue({ processBlob, maxRetries: 3 })
+    expect(processBlob).toHaveBeenCalledTimes(1)
+    expect((await db.receipt_queue.get(item.id))?.status).toBe('done')
+  })
 })
+

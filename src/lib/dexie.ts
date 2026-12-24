@@ -13,7 +13,10 @@ type VoiceQueueItem = {
   blob: Blob
   created_at: string
   retry_count: number
-  status: 'queued' | 'transcribing' | 'done' | 'failed'
+  // 'parsed': read back while the app was in the background, waiting to be
+  // shown as the confirmation chip (`result`). Not indexed: no schema change.
+  status: 'queued' | 'transcribing' | 'parsed' | 'done' | 'failed'
+  result?: { intent?: string; payload: unknown; transcript: string }
 }
 
 export type InsightRow = {

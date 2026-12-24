@@ -9,7 +9,7 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
-Merged to `main` since 1.9.0 (#49 to #85). Migrations `0034`–`0039`, applied by the deploy workflows.
+Merged to `main` since 1.9.0 (#49 to #95). Migrations `0034`–`0039`, applied by the deploy workflows.
 
 ### Added
 - **Payday months.** Settings → Preferences → Money month → *Start each month on payday* (off by default). "This month" then runs from the last working day of the month before, or from a salary logged up to 7 days earlier, on Money home, budgets and budget alerts, card spend, the money list, analytics and answers. "This month so far" in answers and assistant plans follows it too. Nothing is rewritten, so turning it off regroups history into calendar months. Migration `0034_user_prefs_payday_month.sql`. ([#55](https://github.com/sheikahamed17/lifeloom/pull/55), [#57](https://github.com/sheikahamed17/lifeloom/pull/57))
@@ -31,12 +31,27 @@ Merged to `main` since 1.9.0 (#49 to #85). Migrations `0034`–`0039`, applied b
 - **Edits on a device with a slow clock are kept:** a device moves its clock past the ops it pulls, a clock once set far ahead no longer holds changes back, and two edits at once can't share a timestamp. ([#80](https://github.com/sheikahamed17/lifeloom/pull/80))
 - **Voice notes recorded offline are kept** and shown once the app is back online; interrupted voice and receipt uploads are retried. ([#81](https://github.com/sheikahamed17/lifeloom/pull/81))
 - **The app opens offline after a reload,** using the last signed-in user on that device; signing out forgets it. ([#82](https://github.com/sheikahamed17/lifeloom/pull/82))
+- **The app installs for offline use again,** and opens offline up to 30 days after it was last online (it was 24 hours). Since 29 Nov a build file in the precache list stopped the service worker installing on new devices and stopped updates reaching existing ones. ([#87](https://github.com/sheikahamed17/lifeloom/pull/87))
+- **Automatic bulk edits never bring back a deleted entry.** Category merge and dedupe, account auto-tagging, "file all like this" and assistant plans (and their undo) could undelete an entry another device had deleted; their fields still apply, but the entry stays deleted. Undo works as before. ([#92](https://github.com/sheikahamed17/lifeloom/pull/92))
+- **Sync stays quick as history grows.** Each device keeps an outbox of the ops it hasn't sent yet, instead of reading its whole op log and rewriting a list of every op it ever sent on every round. The list is moved into the outbox once, on upgrade. ([#94](https://github.com/sheikahamed17/lifeloom/pull/94))
+- **In the public demo, a visitor's settings stay on their own device** instead of changing them for every visitor. ([#93](https://github.com/sheikahamed17/lifeloom/pull/93))
+- **Adding a passkey works on a device signed in more than a day ago:** Settings → Security explains the refusal and emails a fresh sign-in link. ([#95](https://github.com/sheikahamed17/lifeloom/pull/95))
 - **The public demo refuses receipt uploads,** like voice and ingest. ([#78](https://github.com/sheikahamed17/lifeloom/pull/78))
 - **Money home on phones:** the grouped Needs you row no longer runs past a 320 px screen, and its buttons' spoken names start with their visible words. ([#53](https://github.com/sheikahamed17/lifeloom/pull/53))
 - **Edit forms:** the empty credit-limit and held-on-limit fields no longer show an example figure that looked saved. ([#71](https://github.com/sheikahamed17/lifeloom/pull/71))
 - **Next.js 16.5.0** made every route answer 500 on Workers; it was reverted, and 16.5.1 came back together with the OpenNext release that supports it. ([#69](https://github.com/sheikahamed17/lifeloom/pull/69), [#73](https://github.com/sheikahamed17/lifeloom/pull/73))
 
+### Accessibility
+- **Every page has its own title,** the capture card's fields have names, focus no longer hides behind the phone dock and capture field, focused controls on the green panel and in high-contrast mode get a visible outline, iOS no longer zooms into fields, and reduced motion covers every animation. ([#90](https://github.com/sheikahamed17/lifeloom/pull/90))
+- **Undo you can reach:** an Undo notice stays until it's closed, replaced or you tap elsewhere. After a delete or a completed task, focus moves to the next row instead of the top of the page; completing a task says so, with Undo; the editor takes focus when it opens and gives it back when it closes. ([#91](https://github.com/sheikahamed17/lifeloom/pull/91))
+
 ### Security
+- **Sign out other devices** from Settings → Security, after a confirmation (off in the public demo). ([#95](https://github.com/sheikahamed17/lifeloom/pull/95))
+- **Fetching waiting push notifications is now a POST,** so another site can't mark them read. A service worker that hasn't updated yet shows its generic notice until it does. ([#93](https://github.com/sheikahamed17/lifeloom/pull/93))
+- **Pages get a per-request script nonce,** so the content security policy no longer allows inline scripts; API responses get `default-src 'none'`. ([#88](https://github.com/sheikahamed17/lifeloom/pull/88))
+- **The SMS import endpoint is limited to 60 requests a minute per IP** before it looks up a token, using a Cloudflare rate-limiting binding (`INGEST_IP_LIMIT`). Without the binding, it carries on as before. ([#89](https://github.com/sheikahamed17/lifeloom/pull/89))
+- **The PIN lock covers every page,** not only Money and the Assistant: Settings, Analytics, Journal, Habits and Insights now ask for it too (sign-in and setup don't). Unlocking once lasts while you move between pages. ([#86](https://github.com/sheikahamed17/lifeloom/pull/86))
+- **Rotating the email/SMS import token is refused from another site,** like the app's other writes. Only the import endpoint itself, which uses its own token, is exempt. ([#86](https://github.com/sheikahamed17/lifeloom/pull/86))
 - **Dependency advisories:** cross-spawn raised to 7.1 (critical, lint-time only), terser, minimatch and semver pinned past this month's advisories (build-time only), plus Dependabot minor and patch updates, among them Next.js 16.5.3, OpenNext Cloudflare 1.21.2 and Better Auth 1.7.31. ([#54](https://github.com/sheikahamed17/lifeloom/pull/54), [#68](https://github.com/sheikahamed17/lifeloom/pull/68), [#84](https://github.com/sheikahamed17/lifeloom/pull/84), [#76](https://github.com/sheikahamed17/lifeloom/pull/76), [#85](https://github.com/sheikahamed17/lifeloom/pull/85), [#50](https://github.com/sheikahamed17/lifeloom/pull/50), [#51](https://github.com/sheikahamed17/lifeloom/pull/51), [#67](https://github.com/sheikahamed17/lifeloom/pull/67), [#70](https://github.com/sheikahamed17/lifeloom/pull/70))
 - **Static files now get security headers.** Files served straight from Workers static assets (built JavaScript and CSS, icons, the manifest, `sw.js`) never reach `next.config.ts`, so they were sent without the headers pages get. A new `public/_headers` adds `X-Content-Type-Options: nosniff`, `Strict-Transport-Security` and `Referrer-Policy` to them.
 

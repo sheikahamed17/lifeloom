@@ -43,6 +43,18 @@ describe('sync-client local pipeline', () => {
     expect((await db.widgets.get('w-race'))?.label).toBe('once')
   })
 
+  it('gives two edits made at the same moment different HLCs (both survive)', async () => {
+    const mk = (id: string) => generateOp({ entity_kind: 'widget', entity_id: id, op_type: 'create', payload: { label: id }, user_id: 'u1' })
+    const [a, b] = await Promise.all([mk('w-a'), mk('w-b')])
+    expect(a.hlc).not.toBe(b.hlc)
+  })
+
+  it('stamps new edits near the wall clock again after the clock had been set days ahead', async () => {
+    await db.sync_meta.put({ key: 'local_hlc', value: `${String(Date.now() + 3 * 86_400_000).padStart(16, '0')}-000000-dev` })
+    const op = await generateOp({ entity_kind: 'widget', entity_id: 'w1', op_type: 'create', payload: { label: 'x' }, user_id: 'u1' })
+    expect(Number(op.hlc.slice(0, 16))).toBeLessThan(Date.now() + 60_000)
+  })
+
   it('generateOp issues strictly monotonically-increasing HLCs', async () => {
     const a = await generateOp({ entity_kind: 'widget', entity_id: 'w1', op_type: 'create', payload: { label: 'a' }, user_id: 'u1' })
     const b = await generateOp({ entity_kind: 'widget', entity_id: 'w2', op_type: 'create', payload: { label: 'b' }, user_id: 'u1' })
@@ -135,6 +147,22 @@ describe('pushPullOnce', () => {
     // so background sync's catch-up loop ("until a round receives nothing") stops.
     await expect(pushPullOnce({ userId: 'u1' })).resolves.toEqual({ applied: 0, received: 0 })
     expect(JSON.parse((await db.sync_meta.get('skipped_ops'))!.value)).toHaveLength(1)
+    fetchSpy.mockRestore()
+  })
+
+  it('an edit made after pulling a change from a device whose clock runs ahead still wins', async () => {
+    const realNow = Date.now()
+    const remote: Op = { id: 'remote-1', hlc: `${String(realNow).padStart(16, '0')}-000000-fast`, device_id: 'fast', user_id: 'u1', entity_kind: 'widget', entity_id: 'w-clock', op_type: 'create', payload: { label: 'from the other device' }, schema_version: 1 }
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ server_hlc: '0000000000000001-000000-s', new_ops_from_server: [remote], applied_ack: [] })))
+    // This device's clock runs 2 minutes slow.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(realNow - 120_000)
+    await pushPullOnce({ userId: 'u1' })
+    const edit = await generateOp({ entity_kind: 'widget', entity_id: 'w-clock', op_type: 'update', payload: { label: 'edited here' }, user_id: 'u1' })
+    await applyLocalOp(edit)
+    expect(edit.hlc > remote.hlc).toBe(true)
+    expect((await db.widgets.get('w-clock'))?.label).toBe('edited here')
+    clock.mockRestore()
     fetchSpy.mockRestore()
   })
 

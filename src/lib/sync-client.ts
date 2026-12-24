@@ -1,6 +1,6 @@
 import { db } from '@/lib/dexie'
 import { applyOp } from '@/lib/op-log'
-import { createHlc, parseHlc, serializeHlc, tickHlc } from '@/lib/hlc'
+import { createHlc, mergeRemoteHlc, parseHlc, serializeHlc, tickBase, tickHlc } from '@/lib/hlc'
 import type { Op } from '@/types/ops'
 
 function newDeviceId() {
@@ -41,9 +41,15 @@ export async function generateOp(input: {
   user_id: string
 }): Promise<Op> {
   const deviceId = await getDeviceId()
-  const prev = await readLocalHlc(deviceId)
-  const next = tickHlc(prev, Date.now())
-  await writeLocalHlc(serializeHlc(next))
+  // Read, tick and write in one rw transaction: two edits at once (two tabs, or
+  // a background job beside the user) could otherwise both read the same value
+  // and stamp two ops with the same HLC, and the second edit would be dropped.
+  const next = await db.transaction('rw', db.sync_meta, async () => {
+    const now = Date.now()
+    const ticked = tickHlc(tickBase(await readLocalHlc(deviceId), now), now)
+    await writeLocalHlc(serializeHlc(ticked))
+    return ticked
+  })
 
   return {
     id: crypto.randomUUID(),
@@ -189,6 +195,23 @@ export async function applyLocalOp(op: Op): Promise<boolean> {
   return added
 }
 
+/**
+ * Move this device's clock past the newest op it pulled (the receive step of a
+ * hybrid logical clock). Without it, an edit made here soon after pulling a
+ * change from a device whose clock runs ahead got a lower HLC than that change
+ * and lost to it: the edit was silently dropped here and everywhere else.
+ */
+async function mergePulledClock(ops: Op[]) {
+  if (!ops.length) return
+  const newest = ops.reduce((max, o) => (o.hlc > max ? o.hlc : max), ops[0].hlc)
+  const deviceId = await getDeviceId()
+  await db.transaction('rw', db.sync_meta, async () => {
+    const local = await readLocalHlc(deviceId)
+    const merged = mergeRemoteHlc(local, parseHlc(newest), Date.now())
+    if (merged !== local) await writeLocalHlc(serializeHlc(merged))
+  })
+}
+
 export async function getPendingOps(): Promise<Op[]> {
   // For Phase 0, "pending" = every op generated since last server ack
   const synced = (await db.sync_meta.get('synced_op_ids'))?.value ?? ''
@@ -315,6 +338,7 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
     }
   }
   if (skipped.length) await recordRejected(skipped, 'skipped_ops')
+  await mergePulledClock(body.new_ops_from_server)
 
   // Ops pulled from the server are already there: mark them synced so they are
   // never pushed back (that used to queue a whole bootstrap ahead of new edits).

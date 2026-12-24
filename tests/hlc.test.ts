@@ -7,6 +7,9 @@ import {
   compareHlc,
   tickHlc,
   receiveHlc,
+  mergeRemoteHlc,
+  tickBase,
+  MAX_RECEIVE_AHEAD_MS,
 } from '@/lib/hlc'
 
 describe('HLC creation and serialization', () => {
@@ -143,5 +146,30 @@ describe('HLC properties', () => {
       if (ab < 0 && bc < 0) expect(compareHlc(a, c)).toBeLessThan(0)
       if (ab > 0 && bc > 0) expect(compareHlc(a, c)).toBeGreaterThan(0)
     }))
+  })
+})
+
+describe('mergeRemoteHlc / tickBase (keeping the device clock honest)', () => {
+  const now = 1_766_000_000_000
+  it('moves the local clock past a pulled HLC that is ahead of it', () => {
+    const local = createHlc('me', now - 120_000)
+    const merged = mergeRemoteHlc(local, createHlc('peer', now), now - 120_000)
+    expect(merged.physicalMs).toBe(now)
+    expect(merged.deviceId).toBe('me')
+    expect(compareHlc(tickHlc(merged, now - 119_000), createHlc('peer', now))).toBeGreaterThan(0)
+  })
+  it('leaves the local clock alone for an older pulled HLC', () => {
+    const local = createHlc('me', now)
+    expect(mergeRemoteHlc(local, createHlc('peer', now - 5000), now)).toBe(local)
+  })
+  it('ignores a pulled HLC more than an hour ahead of the wall clock', () => {
+    const local = createHlc('me', now)
+    expect(mergeRemoteHlc(local, createHlc('peer', now + MAX_RECEIVE_AHEAD_MS + 1), now)).toBe(local)
+  })
+  it('starts again from the wall clock when the stored HLC is more than a day ahead', () => {
+    const stored = createHlc('me', now + 3 * 86_400_000)
+    expect(tickBase(stored, now)).toEqual(createHlc('me', now))
+    const fine = createHlc('me', now + 60_000)
+    expect(tickBase(fine, now)).toBe(fine)
   })
 })

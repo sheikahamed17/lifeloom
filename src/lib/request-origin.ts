@@ -11,8 +11,10 @@
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
-// Better Auth checks origins itself; ingest and cron are machine callers with bearer secrets.
-const EXEMPT_PREFIXES = ['/api/auth/', '/api/ingest/', '/api/cron/']
+// Better Auth checks origins itself; SMS/email ingest and cron are machine callers
+// with bearer secrets. Only the ingest endpoint itself is exempt: /api/ingest/token
+// rotates that secret with the owner's session cookie, so it gets the check.
+const EXEMPT_PREFIXES = ['/api/auth/', '/api/ingest/sms', '/api/cron/']
 
 export function isCrossSiteWrite(req: {
   method: string

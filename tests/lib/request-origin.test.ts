@@ -26,4 +26,10 @@ describe('isCrossSiteWrite', () => {
       expect(isCrossSiteWrite({ ...base, pathname, secFetchSite: 'cross-site', origin: 'https://evil.example' }), pathname).toBe(false)
     }
   })
+
+  it('checks the cookie route that rotates the ingest token', () => {
+    expect(isCrossSiteWrite({ ...base, pathname: '/api/ingest/token', secFetchSite: 'cross-site' })).toBe(true)
+    expect(isCrossSiteWrite({ ...base, pathname: '/api/ingest/token', origin: 'https://evil.example' })).toBe(true)
+    expect(isCrossSiteWrite({ ...base, pathname: '/api/ingest/token', secFetchSite: 'same-origin' })).toBe(false)
+  })
 })

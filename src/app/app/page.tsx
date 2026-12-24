@@ -4,7 +4,6 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowUp, CircleHelp, Loader2, PenLine, Plus, X } from 'lucide-react'
 import { getSessionUser } from '@/lib/session-user'
-import { LockGate } from '@/components/layout/lock-gate'
 import { AppHeader } from '@/components/layout/app-header'
 import { ReviewQueue } from '@/components/money/review-queue'
 import { MonthSummary, MoneyOverview } from '@/components/money/money-overview'
@@ -1145,11 +1144,9 @@ function isSettleSharePayload(p: unknown): p is SettleSharePayload {
 export default function AppPage() {
   return (
     <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading…</div>}>
-      <LockGate>
-        <UndoProvider>
-          <AppPageInner />
-        </UndoProvider>
-      </LockGate>
+      <UndoProvider>
+        <AppPageInner />
+      </UndoProvider>
     </Suspense>
   )
 }

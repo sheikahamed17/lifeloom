@@ -222,7 +222,7 @@ src/
   app/            # Next App Router — routes, API handlers, pages (/app, /analytics, /insights, /settings/*)
   lib/            # sync engine, agents, ingest, auth/email, pure helpers (unit-tested)
   components/     # UI in feature folders: ui (shadcn), layout, capture, money, tasks, learning, notes, insights, charts, shared…
-migrations/       # D1 schema, applied in order 0001 → 0038
+migrations/       # D1 schema, applied in order 0001 → 0039
 scripts/          # icon generation, service-worker build, router eval, VAPID keygen
 tests/            # vitest suites (agents, api routes, sync, lib)
 docs/architecture/ # the three README diagrams (SVG, light and dark)

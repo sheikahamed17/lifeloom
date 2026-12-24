@@ -9,7 +9,7 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
-Merged to `main` since 1.9.0 (#49 to #73). Migrations `0034`–`0038`, applied by the deploy workflows.
+Merged to `main` since 1.9.0 (#49 to #85). Migrations `0034`–`0039`, applied by the deploy workflows.
 
 ### Added
 - **Payday months.** Settings → Preferences → Money month → *Start each month on payday* (off by default). "This month" then runs from the last working day of the month before, or from a salary logged up to 7 days earlier, on Money home, budgets and budget alerts, card spend, the money list, analytics and answers. "This month so far" in answers and assistant plans follows it too. Nothing is rewritten, so turning it off regroups history into calendar months. Migration `0034_user_prefs_payday_month.sql`. ([#55](https://github.com/sheikahamed17/lifeloom/pull/55), [#57](https://github.com/sheikahamed17/lifeloom/pull/57))
@@ -27,12 +27,17 @@ Merged to `main` since 1.9.0 (#49 to #73). Migrations `0034`–`0038`, applied b
 - Examples, placeholders and tests use made-up card digits and figures. ([#60](https://github.com/sheikahamed17/lifeloom/pull/60), [#61](https://github.com/sheikahamed17/lifeloom/pull/61), [#71](https://github.com/sheikahamed17/lifeloom/pull/71))
 
 ### Fixed
+- **Offline edits reach every device.** Sync pulls ops in the order the server stored them, paged 500 at a time, not by the writer's clock, so a device that was offline no longer loses its edits for the others. Migration `0039_op_log_arrival_index.sql`. Older app versions keep the old pull. ([#79](https://github.com/sheikahamed17/lifeloom/pull/79))
+- **Edits on a device with a slow clock are kept:** a device moves its clock past the ops it pulls, a clock once set far ahead no longer holds changes back, and two edits at once can't share a timestamp. ([#80](https://github.com/sheikahamed17/lifeloom/pull/80))
+- **Voice notes recorded offline are kept** and shown once the app is back online; interrupted voice and receipt uploads are retried. ([#81](https://github.com/sheikahamed17/lifeloom/pull/81))
+- **The app opens offline after a reload,** using the last signed-in user on that device; signing out forgets it. ([#82](https://github.com/sheikahamed17/lifeloom/pull/82))
+- **The public demo refuses receipt uploads,** like voice and ingest. ([#78](https://github.com/sheikahamed17/lifeloom/pull/78))
 - **Money home on phones:** the grouped Needs you row no longer runs past a 320 px screen, and its buttons' spoken names start with their visible words. ([#53](https://github.com/sheikahamed17/lifeloom/pull/53))
 - **Edit forms:** the empty credit-limit and held-on-limit fields no longer show an example figure that looked saved. ([#71](https://github.com/sheikahamed17/lifeloom/pull/71))
 - **Next.js 16.5.0** made every route answer 500 on Workers; it was reverted, and 16.5.1 came back together with the OpenNext release that supports it. ([#69](https://github.com/sheikahamed17/lifeloom/pull/69), [#73](https://github.com/sheikahamed17/lifeloom/pull/73))
 
 ### Security
-- **Dependency advisories:** cross-spawn raised to 7.1 (critical, lint-time only), terser and minimatch pinned past this month's advisories (build-time only), plus Dependabot minor and patch updates. ([#54](https://github.com/sheikahamed17/lifeloom/pull/54), [#68](https://github.com/sheikahamed17/lifeloom/pull/68), [#50](https://github.com/sheikahamed17/lifeloom/pull/50), [#51](https://github.com/sheikahamed17/lifeloom/pull/51), [#67](https://github.com/sheikahamed17/lifeloom/pull/67), [#70](https://github.com/sheikahamed17/lifeloom/pull/70))
+- **Dependency advisories:** cross-spawn raised to 7.1 (critical, lint-time only), terser, minimatch and semver pinned past this month's advisories (build-time only), plus Dependabot minor and patch updates, among them Next.js 16.5.3, OpenNext Cloudflare 1.21.2 and Better Auth 1.7.31. ([#54](https://github.com/sheikahamed17/lifeloom/pull/54), [#68](https://github.com/sheikahamed17/lifeloom/pull/68), [#84](https://github.com/sheikahamed17/lifeloom/pull/84), [#76](https://github.com/sheikahamed17/lifeloom/pull/76), [#85](https://github.com/sheikahamed17/lifeloom/pull/85), [#50](https://github.com/sheikahamed17/lifeloom/pull/50), [#51](https://github.com/sheikahamed17/lifeloom/pull/51), [#67](https://github.com/sheikahamed17/lifeloom/pull/67), [#70](https://github.com/sheikahamed17/lifeloom/pull/70))
 - **Static files now get security headers.** Files served straight from Workers static assets (built JavaScript and CSS, icons, the manifest, `sw.js`) never reach `next.config.ts`, so they were sent without the headers pages get. A new `public/_headers` adds `X-Content-Type-Options: nosniff`, `Strict-Transport-Security` and `Referrer-Policy` to them.
 
 ### Performance

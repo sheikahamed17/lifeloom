@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import { Camera, Loader2 } from 'lucide-react'
 import type { ReceiptStreamEvent } from '@/lib/receipt-sse'
-import { callReceiptApiStreaming } from '@/lib/receipt-sse'
+import { callReceiptApiStreaming, ReceiptDisabledInDemoError } from '@/lib/receipt-sse'
 import { enqueueReceipt } from '@/lib/receipt-queue'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -40,6 +40,8 @@ export function ReceiptButton({ disabled, onParsed }: Props) {
     } catch (err) {
       setErrorMsg((err as Error).message)
       setState('error')
+      // The demo refuses receipts for good: queueing one would only retry a refusal.
+      if (err instanceof ReceiptDisabledInDemoError) return
       // Enqueue the receipt for later retry
       await enqueueReceipt(file)
     }

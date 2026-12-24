@@ -12,6 +12,14 @@ export type ReceiptStreamEvent =
  * arrives. Returns the final {payload} on success, or `null` if the server
  * returned non-200, errored mid-stream, or never sent a payload event.
  */
+/** The demo answers receipt uploads with 403 `disabled_in_demo`; retrying can't help. */
+export class ReceiptDisabledInDemoError extends Error {
+  constructor() {
+    super('Receipt scanning is off in the demo')
+    this.name = 'ReceiptDisabledInDemoError'
+  }
+}
+
 export async function callReceiptApiStreaming(
   blob: Blob,
   onEvent: (e: ReceiptStreamEvent) => void,
@@ -20,6 +28,10 @@ export async function callReceiptApiStreaming(
   fd.append('image', blob, 'receipt.jpg')
 
   const res = await fetch('/api/receipt', { method: 'POST', body: fd })
+  if (res.status === 403) {
+    const body = await res.json().catch(() => null) as { error?: string } | null
+    if (body?.error === 'disabled_in_demo') throw new ReceiptDisabledInDemoError()
+  }
   if (!res.ok || !res.body) {
     return null
   }

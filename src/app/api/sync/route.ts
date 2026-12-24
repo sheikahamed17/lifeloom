@@ -5,7 +5,7 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { getSession } from '@/lib/auth'
 import { createDb } from '@/lib/db'
 import { OpSchema, HLC_PATTERN, type Op } from '@/types/ops'
-import { filterNewOps, orderOpsAfter, isTooFarAhead, pullCeiling, nextCursor } from '@/lib/sync-server'
+import { filterNewOps, orderOpsAfter, isTooFarAhead, pullCeiling, nextCursor, PULL_PAGE, PULL_CURSOR_PATTERN, parsePullCursor, encodePullCursor, nextPullCursor } from '@/lib/sync-server'
 import { materializeRow } from '@/lib/materialize'
 import { validateOpPayload } from '@/lib/op-validate'
 import { isDemoMode } from '@/lib/demo'
@@ -21,6 +21,9 @@ export const MAX_OPS_PER_SYNC = 50
 const RequestSchema = z.object({
   device_id: z.string().min(1),
   last_synced_hlc: z.string().regex(HLC_PATTERN, 'invalid cursor').optional(),
+  // Present from this app version on: pull by arrival (see src/lib/sync-server.ts).
+  // An older app sends only last_synced_hlc and keeps the HLC pull below.
+  pull_cursor: z.string().regex(PULL_CURSOR_PATTERN, 'invalid pull cursor').optional(),
   new_ops: z.array(OpSchema),
 })
 
@@ -80,7 +83,7 @@ export async function POST(req: Request) {
   const d1 = (env as { DB: D1Database }).DB
   const db = createDb(d1)
 
-  type OpLogRow = { id: string; hlc: string; device_id: string; user_id: string; entity_kind: string; entity_id: string; op_type: string; payload: string; schema_version: number }
+  type OpLogRow = { id: string; hlc: string; applied_at: number; device_id: string; user_id: string; entity_kind: string; entity_id: string; op_type: string; payload: string; schema_version: number }
 
   const rowToOp = (row: OpLogRow): Op => ({
     id: row.id, hlc: row.hlc, device_id: row.device_id, user_id: row.user_id,
@@ -137,9 +140,40 @@ export async function POST(req: Request) {
     }
   }
 
-  // 3. Pull the delta the client is missing (bounded by delta; no cursor = one-time bootstrap).
-  //    Never an op past the clock window, even one stored before it existed.
-  let pull = db.selectFrom('op_log').where('user_id', '=', userId).where('hlc', '<', pullCeiling(nowMs))
+  // 3. Pull what the device is missing. Never an op past the clock window, even
+  //    one stored before the window existed.
+  const ceiling = pullCeiling(nowMs)
+  const pullCursor = parsed.data.pull_cursor
+  if (pullCursor !== undefined) {
+    // By arrival, PULL_PAGE at a time: the rest of the same millisecond first,
+    // then everything stored after it. `more_to_pull` asks for another round.
+    const { appliedAt, id } = parsePullCursor(pullCursor)
+    const sameMs = await db.selectFrom('op_log')
+      .where('user_id', '=', userId).where('hlc', '<', ceiling)
+      .where('applied_at', '=', appliedAt).where('id', '>', id)
+      .orderBy('id', 'asc').limit(PULL_PAGE).selectAll().execute()
+    const later = sameMs.length >= PULL_PAGE ? [] : await db.selectFrom('op_log')
+      .where('user_id', '=', userId).where('hlc', '<', ceiling)
+      .where('applied_at', '>', appliedAt)
+      .orderBy('applied_at', 'asc').orderBy('id', 'asc').limit(PULL_PAGE - sameMs.length).selectAll().execute()
+    const page = [...sameMs, ...later]
+    const last = page[page.length - 1]
+    const nextPull = nextPullCursor(last ? encodePullCursor(last.applied_at, last.id) : undefined, pullCursor, nowMs)
+    return NextResponse.json({
+      // Kept for an older app that reads it; this one pulls by pull_cursor.
+      server_hlc: nextCursor(undefined, last_synced_hlc, nowMs),
+      pull_cursor: nextPull,
+      more_to_pull: page.length >= PULL_PAGE && nextPull > pullCursor,
+      // HLC order within the page, so a create is applied before its update.
+      new_ops_from_server: orderOpsAfter(page.map(rowToOp)),
+      applied_ack: batch.map(o => o.id),
+      rejected,
+      ...(deferred.length ? { deferred } : {}),
+    })
+  }
+
+  // An app from before pull_cursor: the HLC pull it was built for.
+  let pull = db.selectFrom('op_log').where('user_id', '=', userId).where('hlc', '<', ceiling)
   if (last_synced_hlc) pull = pull.where('hlc', '>', last_synced_hlc)
   const deltaRows = await pull.orderBy('hlc', 'asc').selectAll().execute()
   const opsForClient = orderOpsAfter(deltaRows.map(rowToOp), last_synced_hlc)

@@ -67,3 +67,39 @@ export function nextCursor(newestSent: string | undefined, clientCursor: string 
   const cap = cursorCap(nowMs)
   return candidate > cap ? cap : candidate
 }
+
+// ── The pull cursor (by arrival) ─────────────────────────────────────────────
+// An op's HLC is its writer's clock at the moment of the edit, not when the
+// server got it. A device that was offline for a while uploads ops stamped well
+// before what the other devices have already pulled, so a cursor on the HLC
+// moved past them and they were never sent to anyone (the 5-minute lag above
+// covers clock skew, not a phone that was offline for an hour). The pull now
+// pages on when the server stored each op (`applied_at`, with the op id to
+// break ties): an op is pulled once it has arrived, whatever its HLC says.
+// The HLC still decides which write wins; it no longer decides what is sent.
+//
+// Cursor = "<applied_at, 16 digits>~<op id>", the last op this device was sent.
+// It never passes the server's clock less SETTLE_MS, so an op whose request was
+// still committing when another device pulled is sent on the next pull (the
+// overlap is re-sent and skipped by op id on the device).
+
+export const PULL_PAGE = 500
+export const SETTLE_MS = 60 * 1000
+export const PULL_START = '0000000000000000~'
+export const PULL_CURSOR_PATTERN = /^\d{16}~[^~]{0,200}$/
+
+export function encodePullCursor(appliedAt: number, id: string): string {
+  return `${pad16(appliedAt)}~${id}`
+}
+
+export function parsePullCursor(cursor: string): { appliedAt: number; id: string } {
+  const sep = cursor.indexOf('~')
+  return { appliedAt: Number.parseInt(cursor.slice(0, sep), 10), id: cursor.slice(sep + 1) }
+}
+
+/** The pull cursor for a response: its last op (or the device's cursor), never past the settle cap. */
+export function nextPullCursor(lastSent: string | undefined, clientCursor: string, nowMs: number): string {
+  const candidate = lastSent ?? clientCursor
+  const cap = `${pad16(nowMs - SETTLE_MS)}~`
+  return candidate > cap ? cap : candidate
+}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
@@ -46,7 +46,7 @@ function RecurringSettingsPageInner() {
   const { prefs } = useUserPrefs()
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

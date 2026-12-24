@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { useJournal } from '@/hooks/use-journal'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
@@ -46,7 +46,7 @@ export default function JournalPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else {
         setUserId(res.data.user.id)

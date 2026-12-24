@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { toast } from 'sonner'
 import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { clearLocalData, unsyncedChangesBeforeSignOut } from '@/lib/sign-out'
 import { useDemo } from '@/hooks/use-demo'
 
@@ -79,7 +80,7 @@ export default function SettingsPage() {
   const [unsynced, setUnsynced] = useState<number | null>(null)
 
   useEffect(() => {
-    authClient.getSession()
+    getSessionUser()
       .then(res => { setEmail(res.data?.user?.email ?? null); setUserId(res.data?.user?.id ?? null) })
       .catch(() => setEmail(null))
   }, [])

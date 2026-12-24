@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Archive, ChevronDown, Pencil } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { useAllPeople } from '@/hooks/use-all-people'
 import { useExpenseShares } from '@/hooks/use-expense-shares'
 import { useMoneyEntries } from '@/hooks/use-money-entries'
@@ -57,7 +57,7 @@ function PeoplePageInner() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

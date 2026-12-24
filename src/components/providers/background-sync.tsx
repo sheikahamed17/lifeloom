@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { pushPullOnce } from '@/lib/sync-client'
 
 const PUBLIC_PREFIXES = ['/login', '/setup']
@@ -44,7 +44,7 @@ export function BackgroundSync() {
       }
     }
 
-    authClient.getSession()
+    getSessionUser()
       .then(res => {
         if (cancelled || !res.data?.user) return
         userId = res.data.user.id

@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, Trash2 } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useAllAccounts } from '@/hooks/use-all-accounts'
 import { useTransfers } from '@/hooks/use-transfers'
@@ -48,7 +48,7 @@ function TransfersPageInner() {
   const [period, setPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'yearly'>('monthly')
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else {
         setUserId(res.data.user.id)

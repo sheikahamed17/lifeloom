@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Archive, Merge, Pencil } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { useCategories } from '@/hooks/use-categories'
 import { useArchivedCategories } from '@/hooks/use-archived-categories'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
@@ -45,7 +45,7 @@ function CategoriesPageInner() {
   const [isMerging, setIsMerging] = useState(false)
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

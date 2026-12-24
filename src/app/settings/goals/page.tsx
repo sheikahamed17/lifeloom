@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Archive, Pencil } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { useGoals } from '@/hooks/use-goals'
 import { useArchivedGoals } from '@/hooks/use-archived-goals'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -43,7 +43,7 @@ function GoalsPageInner() {
   const [newSavedAmount, setNewSavedAmount] = useState('')
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

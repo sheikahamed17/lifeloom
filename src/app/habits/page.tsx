@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, ChevronDown } from 'lucide-react'
-import { authClient } from '@/lib/auth-client'
+import { getSessionUser } from '@/lib/session-user'
 import { useHabits, useArchivedHabits } from '@/hooks/use-habits'
 import { useHabitLogs } from '@/hooks/use-habit-logs'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
@@ -34,7 +34,7 @@ export default function HabitsPage() {
   const [editSelectedWeekdays, setEditSelectedWeekdays] = useState<Set<number>>(new Set())
 
   useEffect(() => {
-    authClient.getSession().then(res => {
+    getSessionUser().then(res => {
       if (!res.data?.user) router.replace('/login')
       else setUserId(res.data.user.id)
     })

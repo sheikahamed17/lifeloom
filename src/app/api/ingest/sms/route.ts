@@ -15,7 +15,7 @@ import { sendPushToUser } from '@/lib/web-push'
 import { vapidEnv } from '@/lib/vapid-env'
 import { matchAccountFromText, type MatchableAccount } from '@/lib/account-match'
 import { ruleCategory } from '@/lib/category-rules'
-import { INGEST_RATE_RULES, consumeRateLimit } from '@/lib/rate-limit'
+import { INGEST_RATE_RULES, consumeRateLimit, ingestIpAllowed, type RateLimitBinding } from '@/lib/rate-limit'
 import type { Op } from '@/types/ops'
 
 export const dynamic = 'force-dynamic'
@@ -27,7 +27,11 @@ export async function POST(req: Request) {
   if (!parsed) return NextResponse.json({ error: 'forbidden' }, { status: 403 })
 
   const { env } = getCloudflareContext()
-  const cfEnv = env as { DB: D1Database; DEMO_MODE?: string; GROQ_API_KEY?: string; VAPID_PRIVATE_KEY?: string; VAPID_PUBLIC_KEY?: string }
+  const cfEnv = env as { DB: D1Database; DEMO_MODE?: string; GROQ_API_KEY?: string; VAPID_PRIVATE_KEY?: string; VAPID_PUBLIC_KEY?: string; INGEST_IP_LIMIT?: RateLimitBinding }
+  // Per IP, before the token lookup below reads D1 (src/lib/rate-limit.ts).
+  if (!(await ingestIpAllowed(cfEnv.INGEST_IP_LIMIT, req.headers.get('cf-connecting-ip')))) {
+    return NextResponse.json({ error: 'rate_limited', retry_after: 60 }, { status: 429, headers: { 'retry-after': '60' } })
+  }
   // Email/SMS auto-ingest into a shared public database is a content-injection
   // vector — disabled in demo mode.
   if (isDemoMode(cfEnv)) return NextResponse.json({ error: 'disabled_in_demo' }, { status: 403 })

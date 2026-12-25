@@ -57,3 +57,23 @@ export const INGEST_RATE_RULES = {
   minute: { window: 60, max: 30 },
   day: { window: 24 * 60 * 60, max: 500 },
 } satisfies Record<string, RateRule>
+
+/** Cloudflare's Workers rate-limiting binding (wrangler.toml [[ratelimits]]). */
+export type RateLimitBinding = { limit(opts: { key: string }): Promise<{ success: boolean }> }
+
+/**
+ * The per-IP check SMS/email ingest runs before its token lookup, so guessing
+ * tokens can't make it read D1 without limit. Counted in memory by Cloudflare,
+ * not in D1. Fails open, like consumeRateLimit: no binding (an instance deployed
+ * before it existed), no IP, or a binding error lets the request through to the
+ * token check and the per-user limits.
+ */
+export async function ingestIpAllowed(binding: RateLimitBinding | undefined, ip: string | null): Promise<boolean> {
+  if (!binding || !ip) return true
+  try {
+    return (await binding.limit({ key: `ingest:${ip}` })).success
+  } catch (err) {
+    console.error('[rate-limit] ingest IP check failing open', (err as Error).message)
+    return true
+  }
+}

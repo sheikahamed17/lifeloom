@@ -24,3 +24,35 @@ export function apiCachePolicy(pathname: string): 'offline-copy' | 'network-only
 export function isPrivateCache(name: string): boolean {
   return !name.includes('precache')
 }
+
+// The app shell: what a cold start offline needs. Serwist's defaultCache keeps
+// pages and scripts for 24 hours, after which they no longer count, so the app
+// would not open offline a day after its last online visit. These rules run
+// before it and keep the shell for 30 days instead. Pages are fetched from the
+// network first, so a newer deploy replaces them whenever you're online;
+// /_next/static/ files carry a content hash in their name, so a stored copy
+// never goes stale. All of these are deleted by signing out (isPrivateCache).
+
+/** Built files under /_next/static/ (scripts, styles, fonts). */
+export const SHELL_STATIC_CACHE = 'lifeloom-static'
+/** Pages, and the RSC payloads client-side navigation fetches. */
+export const SHELL_PAGES_CACHE = 'lifeloom-pages'
+/** How long the shell is kept without being refetched. */
+export const SHELL_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
+
+export interface ShellRequest {
+  pathname: string
+  sameOrigin: boolean
+  /** Request.mode: 'navigate' for a page load. */
+  mode: string
+  /** The RSC request header: '1' for a client-side navigation's payload. */
+  rsc: string | null
+}
+
+/** Which shell cache a request belongs to; null leaves it to the other rules. */
+export function shellCachePolicy(req: ShellRequest): 'static' | 'page' | null {
+  if (!req.sameOrigin || req.pathname.startsWith('/api/')) return null
+  if (req.pathname.startsWith('/_next/static/')) return 'static'
+  if (req.mode === 'navigate' || req.rsc === '1') return 'page'
+  return null
+}

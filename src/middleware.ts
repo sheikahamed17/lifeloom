@@ -4,6 +4,22 @@ import type { D1Database } from '@cloudflare/workers-types'
 import { middlewareRedirect } from '@/lib/setup'
 import { isDemoMode } from '@/lib/demo'
 import { isCrossSiteWrite } from '@/lib/request-origin'
+import { makeNonce, needsPageCsp, pageCsp } from '@/lib/csp'
+
+const DEV = process.env.NODE_ENV !== 'production'
+
+// Pages get a per-request nonce policy (src/lib/csp.ts). Next.js reads the nonce
+// from the request's CSP header and puts it on its own scripts. Dev only reports,
+// because hot reload injects scripts without it.
+function pass(req: NextRequest): NextResponse {
+  if (!needsPageCsp(req.nextUrl.pathname)) return NextResponse.next()
+  const csp = pageCsp(makeNonce(), DEV)
+  const headers = new Headers(req.headers)
+  headers.set('content-security-policy', csp)
+  const res = NextResponse.next({ request: { headers } })
+  res.headers.set(DEV ? 'content-security-policy-report-only' : 'content-security-policy', csp)
+  return res
+}
 
 // First-run gate: until an owner account exists in D1, force every route to the
 // /setup wizard so a new self-hoster's first action is creating their account.
@@ -27,11 +43,11 @@ export async function middleware(req: NextRequest) {
 
   // Static assets (anything with a file extension: .js/.png/.svg/.webmanifest…)
   // never gate — the wizard needs its own assets while no user exists.
-  if (/\.[a-zA-Z0-9]+$/.test(pathname)) return NextResponse.next()
+  if (/\.[a-zA-Z0-9]+$/.test(pathname)) return pass(req)
 
   // The public demo skips the first-run setup wizard entirely — every visitor
   // is auto-signed-in as the shared demo user (src/lib/demo.ts).
-  if (isDemoMode(getCloudflareContext().env as { DEMO_MODE?: string })) return NextResponse.next()
+  if (isDemoMode(getCloudflareContext().env as { DEMO_MODE?: string })) return pass(req)
 
   let usersExist = ownerExists
   if (!usersExist) {
@@ -40,13 +56,13 @@ export async function middleware(req: NextRequest) {
     // state must never 500 every route and lock the whole instance out. On any
     // failure we let the request through (the client auth/login flow still
     // works); the gate simply doesn't force /setup this time.
-    if (!db) return NextResponse.next()
+    if (!db) return pass(req)
     try {
       const row = await db.prepare('SELECT 1 FROM user LIMIT 1').first()
       usersExist = Boolean(row)
       if (usersExist) ownerExists = true
     } catch {
-      return NextResponse.next()
+      return pass(req)
     }
   }
 
@@ -57,7 +73,7 @@ export async function middleware(req: NextRequest) {
     url.search = ''
     return NextResponse.redirect(url)
   }
-  return NextResponse.next()
+  return pass(req)
 }
 
 export const config = {

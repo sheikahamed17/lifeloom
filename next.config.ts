@@ -1,5 +1,6 @@
 import withSerwistInit from '@serwist/next'
 import { initOpenNextCloudflareForDev } from '@opennextjs/cloudflare'
+import { API_CSP } from './src/lib/csp'
 
 // `next dev` has no Cloudflare runtime, but the middleware and API routes call
 // getCloudflareContext(). OpenNext's dev init gives them local D1/R2 bindings
@@ -23,36 +24,11 @@ const withSerwist = withSerwistInit({
   reloadOnOnline: true,
 })
 
-// Security headers on every response (security audit, 23 Nov 2026).
-// The Content-Security-Policy is ENFORCED in production builds (24 Nov 2026):
-// zod runs jitless (src/lib/z.ts), so nothing in the app evaluates strings as
-// code and 'unsafe-eval' is not needed. Next.js inlines its bootstrap scripts
-// and styles, hence 'unsafe-inline'. `next dev` keeps only the framing/plugin
-// directives enforced and the rest report-only, because hot reload uses eval.
-const CSP_DIRECTIVES = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  "connect-src 'self'",
-  "media-src 'self' blob:",
-  "worker-src 'self'",
-  "manifest-src 'self'",
-  "frame-ancestors 'none'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-].join('; ')
-const DEV_ENFORCED_CSP = ["frame-ancestors 'none'", "object-src 'none'", "base-uri 'self'", "form-action 'self'"].join('; ')
-const CSP_HEADERS = process.env.NODE_ENV === 'production'
-  ? [{ key: 'Content-Security-Policy', value: CSP_DIRECTIVES }]
-  : [
-    { key: 'Content-Security-Policy', value: DEV_ENFORCED_CSP },
-    { key: 'Content-Security-Policy-Report-Only', value: CSP_DIRECTIVES },
-  ]
+// Security headers on every response (security audit, 23 Nov 2026). Pages get
+// their Content-Security-Policy from the middleware instead: a fresh nonce per
+// request, with no 'unsafe-inline' scripts (src/lib/csp.ts). The API gets a
+// policy that lets nothing run. Static files get theirs from public/_headers.
 const SECURITY_HEADERS = [
-  ...CSP_HEADERS,
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
@@ -67,7 +43,10 @@ export default withSerwist({
   reactStrictMode: true,
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/:path*', headers: SECURITY_HEADERS }]
+    return [
+      { source: '/:path*', headers: SECURITY_HEADERS },
+      { source: '/api/:path*', headers: [{ key: 'Content-Security-Policy', value: API_CSP }] },
+    ]
   },
   turbopack: {},
   webpack(config) {

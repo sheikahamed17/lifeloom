@@ -292,7 +292,7 @@ function AssistantPageInner() {
                 disabled={busy}
                 aria-label="Ask about your data"
                 enterKeyHint="send"
-                className="h-full text-[15px]"
+                className="h-full text-base"
               />
               <InputGroupAddon align="inline-end" className="gap-1 py-0 pr-0 has-[>button]:mr-0">
                 <VoiceRecorder

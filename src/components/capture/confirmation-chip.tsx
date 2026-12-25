@@ -217,6 +217,7 @@ function ConfirmationChipMoney({
         <Input
           autoFocus
           inputMode="decimal"
+          aria-label={`Amount in ${d.currency}`}
           defaultValue={d.amount === 0 ? '' : major}
           placeholder="0"
           onChange={(e) => { const amt = readAmount(e.currentTarget.value); setD(s => ({ ...s, amount: amt })) }}
@@ -618,6 +619,7 @@ function ConfirmationChipTask({
       {editingTitle ? (
         <Input
           autoFocus
+          aria-label="Task title"
           defaultValue={d.title}
           onBlur={(e) => {
             const v = e.currentTarget.value.trim()
@@ -641,6 +643,7 @@ function ConfirmationChipTask({
           <Input
             autoFocus
             type="datetime-local"
+            aria-label="Due date and time"
             defaultValue={d.due_at ? d.due_at.slice(0, 16) : ''}
             onBlur={(e) => {
               const v = e.currentTarget.value

@@ -42,7 +42,7 @@ export function GlobalSearch({ userId, onClose, onSelect }: { userId: string; on
           onValueChange={setQ}
           placeholder="Search everything…"
           aria-label="Search everything"
-          className="text-base md:text-sm"
+          className="text-base"
         />
         <CommandList className="max-h-[60dvh]">
           {q.trim() && groups.length === 0 && (

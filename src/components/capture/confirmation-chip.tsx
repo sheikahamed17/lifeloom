@@ -772,7 +772,7 @@ function ConfirmationChipLearning({
             if (v) setD(s => ({ ...s, text: v }))
             setEditingText(false)
           }}
-          className="mb-3 resize-none text-base md:text-[15px]"
+          className="mb-3 resize-none text-base"
           rows={3}
           aria-label="What you learned"
         />
@@ -916,7 +916,7 @@ function ConfirmationChipNote({
             if (v) setD(s => ({ ...s, body: v }))
             setEditingBody(false)
           }}
-          className="mb-3 resize-none text-base md:text-[15px]"
+          className="mb-3 resize-none text-base"
           rows={3}
           aria-label="Note body"
         />

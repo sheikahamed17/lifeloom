@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next'
+import { connection } from 'next/server'
 import { ServiceWorkerRegistrar } from '@/components/providers/service-worker-registrar'
 import { DemoBanner } from '@/components/layout/demo-banner'
 import { LockGate } from '@/components/layout/lock-gate'
@@ -23,7 +24,10 @@ export const viewport: Viewport = {
   width: 'device-width', initialScale: 1, viewportFit: 'cover',
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Render per request, so Next.js can put this request's CSP nonce on its
+  // scripts (src/lib/csp.ts). A page built ahead of time has no nonce to carry.
+  await connection()
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="min-h-screen overflow-x-clip bg-background text-foreground antialiased">

@@ -29,6 +29,13 @@ migrations_dir = "migrations"
 binding = "RECEIPTS"
 bucket_name = "pulse-demo-receipts"                     # DEMO — NOT prod's pulse-receipts
 
+# Same per-IP ingest limit as production (wrangler.prod.toml). The demo refuses
+# ingest anyway; this keeps both Workers running the same checks.
+[[ratelimits]]
+name = "INGEST_IP_LIMIT"
+namespace_id = "1002"
+simple = { limit = 60, period = 60 }
+
 [observability]
 enabled = true
 

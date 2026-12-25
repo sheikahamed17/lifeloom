@@ -35,6 +35,15 @@ migrations_dir = "migrations"
 binding = "RECEIPTS"
 bucket_name = "pulse-receipts"
 
+# Per-IP limit on SMS/email ingest, checked before its token lookup touches D1
+# (src/lib/rate-limit.ts, ingestIpAllowed). Counted in memory by Cloudflare, so
+# a flood of bad tokens costs no database reads. Optional: without it, ingest
+# still works and only the per-user D1 limits apply.
+[[ratelimits]]
+name = "INGEST_IP_LIMIT"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
+
 [observability]
 enabled = true
 

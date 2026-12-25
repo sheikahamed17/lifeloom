@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { hashSecret, makeIngestToken } from '@/lib/ingest-token'
 
 type Row = Record<string, unknown>
@@ -74,7 +74,8 @@ function makeFakeDb() {
 let currentFakeDb: any
 const parseSmsMock = vi.fn()
 
-vi.mock('@opennextjs/cloudflare', () => ({ getCloudflareContext: () => ({ env: { DB: null, GROQ_API_KEY: 'k' } }) }))
+const cfEnv: Record<string, unknown> = { DB: null, GROQ_API_KEY: 'k' }
+vi.mock('@opennextjs/cloudflare', () => ({ getCloudflareContext: () => ({ env: cfEnv }) }))
 vi.mock('@/lib/db', () => ({ createDb: () => currentFakeDb }))
 vi.mock('@/lib/agents/llm-client', () => ({ makeGroqClient: () => ({}) }))
 vi.mock('@/lib/agents/sms-agent', () => ({ parseSms: (...a: unknown[]) => parseSmsMock(...a) }))
@@ -439,5 +440,59 @@ describe('POST /api/ingest/sms — rate limit', () => {
     expect(res.status).toBe(429)
     expect(res.headers.get('retry-after')).toBe('17')
     expect(parseSmsMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /api/ingest/sms — per-IP limit before the token lookup', () => {
+  const ipReq = (token: string, ip: string | null) => new Request('http://x/api/ingest/sms', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(ip ? { 'cf-connecting-ip': ip } : {}) },
+    body: JSON.stringify({ text: 'Rs 100 debited' }),
+  })
+  let lookups = 0
+  beforeEach(async () => {
+    parseSmsMock.mockReset()
+    parseSmsMock.mockResolvedValue({ kind: 'not_transaction' })
+    const db = makeFakeDb()
+    lookups = 0
+    const select = db.selectFrom
+    db.selectFrom = (t: string) => { if (t === 'user_prefs') lookups++; return select(t) }
+    currentFakeDb = db
+    const { token, secret } = makeIngestToken(U)
+    goodToken = token
+    prefsRow = { user_id: U, primary_currency: 'INR', tz: 'Asia/Kolkata', sms_ingest_token_hash: await hashSecret(secret) }
+  })
+  afterEach(() => { delete cfEnv.INGEST_IP_LIMIT })
+
+  it('answers 429 without reading D1 once an IP is over the limit', async () => {
+    const limit = vi.fn(async () => ({ success: false }))
+    cfEnv.INGEST_IP_LIMIT = { limit }
+    const res = await POST(ipReq('pulse_sms_user-1_guess', '203.0.113.9'))
+    expect(res.status).toBe(429)
+    expect(res.headers.get('retry-after')).toBe('60')
+    expect(limit).toHaveBeenCalledWith({ key: 'ingest:203.0.113.9' })
+    expect(lookups).toBe(0)
+  })
+
+  it('goes on to the token check while the IP is under the limit', async () => {
+    cfEnv.INGEST_IP_LIMIT = { limit: async () => ({ success: true }) }
+    expect((await POST(ipReq('pulse_sms_user-1_guess', '203.0.113.9'))).status).toBe(403)
+    expect((await POST(ipReq(goodToken, '203.0.113.9'))).status).toBe(200)
+    expect(lookups).toBe(2)
+  })
+
+  it('fails open: no binding, no IP, or a binding error still reaches the token check', async () => {
+    expect((await POST(ipReq(goodToken, '203.0.113.9'))).status).toBe(200)
+    cfEnv.INGEST_IP_LIMIT = { limit: vi.fn(async () => ({ success: false })) }
+    expect((await POST(ipReq(goodToken, null))).status).toBe(200)
+    cfEnv.INGEST_IP_LIMIT = { limit: async () => { throw new Error('binding down') } }
+    expect((await POST(ipReq(goodToken, '203.0.113.9'))).status).toBe(200)
+  })
+
+  it('a token that does not even parse is refused before the limit is counted', async () => {
+    const limit = vi.fn(async () => ({ success: true }))
+    cfEnv.INGEST_IP_LIMIT = { limit }
+    expect((await POST(ipReq('nonsense', '203.0.113.9'))).status).toBe(403)
+    expect(limit).not.toHaveBeenCalled()
   })
 })

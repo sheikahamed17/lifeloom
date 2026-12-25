@@ -14,6 +14,7 @@ import type { ShareDraftRow } from '@/lib/share-edit'
 import { withMatchName } from '@/lib/people-match'
 import { resurrectPayload } from '@/lib/undo-delete'
 import { planAlwaysFile } from '@/lib/category-rules'
+import { keepDeleted } from '@/lib/op-log'
 
 /**
  * The fixes an imported entry can need, shared by the Needs-you queue and
@@ -284,7 +285,7 @@ async function writeCategory(userId: string, ids: string[], keep: (row: MoneyEnt
       if (!row || row.deleted_at || !keep(row)) continue
       await applyLocalOp(await generateOp({
         entity_kind: 'money', entity_id: id,
-        op_type: 'update', payload: { category_id: categoryId },
+        op_type: 'update', payload: keepDeleted({ category_id: categoryId }),
         user_id: userId,
       }))
       written.push(id)

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import * as fc from 'fast-check'
-import { applyOp, applyOps } from '@/lib/op-log'
+import { applyOp, applyOps, keepDeleted } from '@/lib/op-log'
 import { serializeHlc } from '@/lib/hlc'
 import type { Op } from '@/types/ops'
 
@@ -97,6 +97,41 @@ describe('applyOp — delete (tombstone) and resurrect', () => {
     // Convention: an explicit update after a delete restores deleted_at to null with the same HLC
     expect(row.deleted_at).toBeNull()
     expect(row.label).toBe('B')
+  })
+
+  it('an automatic edit marked keep_deleted never undeletes, though its fields still apply', () => {
+    let row = applyOp(undefined, mk('0000000000000001-000000-d1', 'create', { label: 'A' }))
+    row = applyOp(row, mk('0000000000000002-000000-d1', 'delete', {}, 'op2'))
+    row = applyOp(row, mk('0000000000000003-000000-d2', 'update', keepDeleted({ label: 'B' }), 'op3'))
+    expect(row.deleted_at).not.toBeNull()
+    expect(row.field_hlcs.deleted_at).toBe('0000000000000002-000000-d1')
+    expect(row.label).toBe('B')
+    // The flag is control, not data: never stored, never stamped.
+    expect(row).not.toHaveProperty('keep_deleted')
+    expect(row.field_hlcs).not.toHaveProperty('keep_deleted')
+    // Undo of the delete (a plain later update) still brings it back, with the edit.
+    row = applyOp(row, mk('0000000000000004-000000-d1', 'update', { label: 'B' }, 'op4'))
+    expect(row.deleted_at).toBeNull()
+  })
+
+  it('keep_deleted edits a live row like any update', () => {
+    let row = applyOp(undefined, mk('0000000000000001-000000-d1', 'create', { label: 'A' }))
+    row = applyOp(row, mk('0000000000000002-000000-d1', 'update', keepDeleted({ label: 'B' }), 'op2'))
+    expect(row.deleted_at).toBeNull()
+    expect(row.label).toBe('B')
+    expect(row).not.toHaveProperty('keep_deleted')
+  })
+
+  it('ends deleted whichever order the delete and a keep_deleted edit arrive in', () => {
+    const create = mk('0000000000000001-000000-d1', 'create', { label: 'A' }, 'c')
+    const del = mk('0000000000000002-000000-d1', 'delete', {}, 'd')
+    const edit = mk('0000000000000003-000000-d2', 'update', keepDeleted({ label: 'B' }), 'e')
+    for (const order of [[create, del, edit], [create, edit, del]]) {
+      let row = undefined as ReturnType<typeof applyOp> | undefined
+      for (const op of order) row = applyOp(row, op)
+      expect(row!.deleted_at).not.toBeNull()
+      expect(row!.label).toBe('B')
+    }
   })
 })
 

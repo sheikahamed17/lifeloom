@@ -456,6 +456,25 @@ describe('/api/sync — Phase 1 entity kinds', () => {
     })
   })
 
+  it('a stale device\'s automatic edit (keep_deleted) does not bring back an entry another device deleted', async () => {
+    await withTestUser(async ({ userId, callSync, testDb }) => {
+      const base = { user_id: userId, entity_kind: 'money', entity_id: 'm-gone', schema_version: 1 }
+      await callSync({ device_id: 'd1', new_ops: [{ ...base, id: 'c', hlc: '0000000000000001-000000-d1', device_id: 'd1', op_type: 'create' as const,
+        payload: { amount: 500, currency: 'INR', direction: 'out' as const, occurred_at: '2026-06-18T14:30:00Z', source: 'manual' as const, description: 'chai' } }] })
+      // d2 deletes it; d1 hasn't pulled that yet and runs a category merge over it.
+      await callSync({ device_id: 'd2', new_ops: [{ ...base, id: 'd', hlc: '0000000000000002-000000-d2', device_id: 'd2', op_type: 'delete' as const, payload: {} }] })
+      const push = await callSync({ device_id: 'd1', new_ops: [{ ...base, id: 'u', hlc: '0000000000000003-000000-d1', device_id: 'd1', op_type: 'update' as const,
+        payload: { category_id: 'cat-food', keep_deleted: true } }] })
+      expect(push.applied_ack).toEqual(['u'])
+      const [row] = await testDb.selectFrom('money_entries').where('user_id', '=', userId).selectAll().execute()
+      expect(row.deleted_at).not.toBeNull()
+      expect(row).not.toHaveProperty('keep_deleted')
+      // A device replaying the log agrees.
+      const pull = await callSync({ device_id: 'd3', new_ops: [] })
+      expect(applyOps(undefined, pull.new_ops_from_server)?.deleted_at).not.toBeNull()
+    })
+  })
+
   it('persists a category entry', async () => {
     await withTestUser(async ({ userId, callSync, testDb }) => {
       const op = {

@@ -1,6 +1,7 @@
 import type { MoneyEntryRow } from '@/lib/dexie'
 import type { PlanChange, PlanCreate } from '@/lib/assistant-plan'
 import { canCreate, canUndoCreate, nextWrite, undoWrite, type LiveShare } from '@/lib/plan-apply'
+import { keepDeleted } from '@/lib/op-log'
 
 /** One thing "Do it" writes: an update to an entry, or a record the plan creates. */
 export type PlanItem = { type: 'change'; c: PlanChange } | { type: 'create'; c: PlanCreate }
@@ -34,7 +35,8 @@ async function writeItem(io: PlanWriteIO, item: PlanItem): Promise<PlanItem | nu
   if (item.type === 'change') {
     const w = nextWrite(item.c, await io.getEntry(item.c.entryId))
     if (!w) return null
-    await io.write({ entity_kind: 'money', entity_id: item.c.entryId, op_type: 'update', payload: w.payload })
+    // keep_deleted: an entry deleted on another device since this one last pulled stays deleted.
+    await io.write({ entity_kind: 'money', entity_id: item.c.entryId, op_type: 'update', payload: keepDeleted(w.payload) })
     return { type: 'change', c: w.applied }
   }
   const c = item.c
@@ -79,7 +81,7 @@ export async function revertItems(io: PlanWriteIO, applied: PlanItem[]): Promise
       if (item.type === 'change') {
         const payload = undoWrite(item.c, await io.getEntry(item.c.entryId))
         if (!payload) continue
-        await io.write({ entity_kind: 'money', entity_id: item.c.entryId, op_type: 'update', payload })
+        await io.write({ entity_kind: 'money', entity_id: item.c.entryId, op_type: 'update', payload: keepDeleted(payload) })
       } else {
         if (!canUndoCreate(item.c, await io.getCreated(item.c))) continue
         await io.write({ entity_kind: item.c.kind, entity_id: item.c.entityId, op_type: 'delete', payload: {} })

@@ -323,7 +323,7 @@ function SubtaskAdd({ parentId, onAdd }: { parentId: string; onAdd: (parentId: s
         onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); onAdd(parentId, title); setTitle('') } }}
         placeholder="add sub-task…"
         aria-label="Add sub-task"
-        className="h-11 flex-1 rounded-none border-0 bg-transparent px-0 text-[13px] shadow-none focus-visible:ring-0 md:text-[13px] lg:h-9"
+        className="h-11 flex-1 rounded-none border-0 bg-transparent px-0 text-base shadow-none focus-visible:ring-0 lg:h-9"
       />
     </div>
   )

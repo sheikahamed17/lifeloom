@@ -9,7 +9,8 @@ import { Toaster } from '@/components/ui/sonner'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Lifeloom',
+  // Each route's layout.tsx names its page; /app keeps the plain name.
+  title: { default: 'Lifeloom', template: '%s · Lifeloom' },
   description: 'Your money, tasks, notes and learning in one private, local-first app',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'Lifeloom', statusBarStyle: 'default' },

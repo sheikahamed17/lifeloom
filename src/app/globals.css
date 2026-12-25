@@ -135,3 +135,30 @@ body {
    reads as "23 , 438". Amounts therefore use the font's default figures everywhere; this
    unlayered rule turns the `tabular-nums` utility at existing call sites into a no-op. */
 .tabular-nums { font-variant-numeric: normal; }
+
+/* Accessibility (v2 audit, 25 Dec 2026). Unlayered, so they win over utilities. */
+
+/* Below lg the dock and the capture field are fixed over the page bottom, so a
+   control reached with Tab would scroll in underneath them (WCAG 2.4.11). */
+@media (max-width: 1023.98px) {
+  html { scroll-padding-bottom: calc(11rem + env(safe-area-inset-bottom)); }
+}
+
+/* The focus ring is ink, which vanishes on the green panel: use its highlight. */
+.bg-panel :focus-visible { outline: 2px solid var(--panel-highlight); outline-offset: 2px; }
+
+/* High-contrast mode drops box-shadow rings, and `outline-none` leaves nothing:
+   give every focused control a system-colour outline there. */
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid CanvasText !important; outline-offset: 2px; }
+}
+
+/* Reduced motion everywhere, not only the jump flash above. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

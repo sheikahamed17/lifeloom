@@ -8,7 +8,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
  * Legacy class string for the few raw selects that still style themselves.
  * New code should use NativeSelect with FIELD_NATIVE_SELECT instead.
  */
-export const FIELD_SELECT = 'h-12 w-full rounded-[14px] border border-transparent bg-card px-4 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm'
+export const FIELD_SELECT = 'h-12 w-full rounded-[14px] border border-transparent bg-card px-4 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50'
 
 /** Class for the shadcn NativeSelect wrapper: full width (the white 48 px field comes from NativeSelect itself). */
 export const FIELD_NATIVE_SELECT = 'w-full [&_select]:text-base md:[&_select]:text-sm'

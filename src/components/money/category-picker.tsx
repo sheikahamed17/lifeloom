@@ -34,7 +34,7 @@ export function CategoryPicker({ userId, kind, selectedId, onSelect }: Props) {
         onValueChange={setQuery}
         placeholder="Search categories…"
         aria-label="Search categories"
-        className="h-10 text-base md:text-sm"
+        className="h-10 text-base"
       />
       <CommandList className="max-h-64">
         <CommandEmpty className="py-3 text-left text-sm text-muted-foreground">No category matches “{query}”.</CommandEmpty>

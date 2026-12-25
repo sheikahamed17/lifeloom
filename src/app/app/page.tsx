@@ -975,7 +975,7 @@ function AppPageInner() {
                       autoComplete="off"
                       enterKeyHint="send"
                       disabled={captureBusy}
-                      className="h-12 flex-1 border-0 bg-transparent px-4 text-base focus-visible:border-transparent focus-visible:ring-0 md:text-[15px] lg:h-11 lg:pl-3"
+                      className="h-12 flex-1 border-0 bg-transparent px-4 text-base focus-visible:border-transparent focus-visible:ring-0 lg:h-11 lg:pl-3"
                     />
                     {/* The "/" shortcut is a keyboard thing: hint it on desktop only, and only while the field is empty. */}
                     {!text && !captureBusy && <Kbd className="mr-2 hidden lg:inline-flex" aria-hidden>/</Kbd>}

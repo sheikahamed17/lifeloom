@@ -9,6 +9,7 @@ import { SwipeRow } from '@/components/shared/swipe-row'
 import { RowMenu } from '@/components/shared/row-menu'
 import { useUndo } from '@/components/providers/undo-provider'
 import { resurrectPayload } from '@/lib/undo-delete'
+import { keepRowFocus } from '@/lib/row-focus'
 import { useTasks, type TaskFilter } from '@/hooks/use-tasks'
 import { useProjects } from '@/hooks/use-projects'
 import { formatLocalDateTime } from '@/lib/format'
@@ -42,35 +43,51 @@ export function TaskList({ userId, filter, projectId = null, tag = null, sort = 
   const { prefs } = useUserPrefs()
   const undo = useUndo()
 
+  // Re-derive a parent's completion from its live sub-tasks. Siblings are read FRESH
+  // from Dexie (after the child op applied) so a concurrent sync can't leave us
+  // rolling up a stale sibling set.
+  async function rollUpParent(parentId: string) {
+    const all = await db.tasks.where('user_id').equals(userId).toArray()
+    const parent = all.find(x => x.id === parentId)
+    if (!parent || parent.deleted_at) return
+    const siblings = all.filter(x => x.parent_id === parentId && !x.deleted_at)
+    const roll = rollupOps(parent, siblings, new Date().toISOString())
+    if (roll) await applyLocalOp(await generateOp({ entity_kind: 'task', entity_id: parent.id, op_type: 'update', payload: roll, user_id: userId }))
+  }
+
   async function toggleComplete(t: TaskRow) {
+    // The row leaves the open list (or moves to Done): keep focus on the list.
+    keepRowFocus(t.id, 'check')
     const nowIso = new Date().toISOString()
     // Completing a recurring task clears its recurrence + spawns the next instance;
     // every other toggle is a plain completed_at flip.
     const { update, next } = taskCompletionOps(t, nowIso)
+    const before: Partial<TaskRow> = Object.fromEntries(
+      Object.keys(update).map(k => [k, t[k as keyof TaskRow] ?? null]),
+    )
+    const nextId = next ? crypto.randomUUID() : null
     await applyLocalOp(await generateOp({
       entity_kind: 'task', entity_id: t.id, op_type: 'update', payload: update, user_id: userId,
     }))
-    if (next) {
+    if (next && nextId) {
       await applyLocalOp(await generateOp({
-        entity_kind: 'task', entity_id: crypto.randomUUID(), op_type: 'create', payload: next, user_id: userId,
+        entity_kind: 'task', entity_id: nextId, op_type: 'create', payload: next, user_id: userId,
       }))
     }
     // Sub-task: roll the completion up to the parent (bottom-up auto-complete).
-    // Read siblings FRESH from Dexie (after the child op applied) so a concurrent
-    // sync can't leave us rolling up a stale sibling set.
-    if (t.parent_id) {
-      const all = await db.tasks.where('user_id').equals(userId).toArray()
-      const parent = all.find(x => x.id === t.parent_id)
-      if (parent && !parent.deleted_at) {
-        const siblings = all.filter(x => x.parent_id === t.parent_id && !x.deleted_at)
-        const roll = rollupOps(parent, siblings, nowIso)
-        if (roll) await applyLocalOp(await generateOp({ entity_kind: 'task', entity_id: parent.id, op_type: 'update', payload: roll, user_id: userId }))
-      }
-    }
+    if (t.parent_id) await rollUpParent(t.parent_id)
     pushPullOnce({ userId }).catch(err => console.error('sync', err))
+    // Say what happened (the row has gone from view) and offer the way back.
+    undo.push(t.completed_at ? `Reopened "${t.title}"` : `Completed "${t.title}"`, async () => {
+      await applyLocalOp(await generateOp({ entity_kind: 'task', entity_id: t.id, op_type: 'update', payload: before, user_id: userId }))
+      if (nextId) await applyLocalOp(await generateOp({ entity_kind: 'task', entity_id: nextId, op_type: 'delete', payload: {}, user_id: userId }))
+      if (t.parent_id) await rollUpParent(t.parent_id)
+      pushPullOnce({ userId }).catch(err => console.error('sync', err))
+    })
   }
 
   async function deleteTask(t: TaskRow) {
+    keepRowFocus(t.id, 'menu')
     // Cascade-delete a parent's sub-tasks (meaningless without the parent).
     const children = tasks.filter(x => x.parent_id === t.id && !x.deleted_at)
     const deletedRows = [...children, t]   // exact rows this action tombstones
@@ -79,13 +96,7 @@ export function TaskList({ userId, filter, projectId = null, tag = null, sort = 
     }
     await applyLocalOp(await generateOp({ entity_kind: 'task', entity_id: t.id, op_type: 'delete', payload: {}, user_id: userId }))
     // Deleting a sub-task may leave the remaining siblings all-complete → roll up.
-    if (t.parent_id) {
-      const all = await db.tasks.where('user_id').equals(userId).toArray()
-      const parent = all.find(x => x.id === t.parent_id)
-      const remaining = all.filter(x => x.parent_id === t.parent_id && !x.deleted_at) // deleted child already tombstoned
-      const roll = parent && !parent.deleted_at ? rollupOps(parent, remaining, new Date().toISOString()) : null
-      if (parent && roll) await applyLocalOp(await generateOp({ entity_kind: 'task', entity_id: parent.id, op_type: 'update', payload: roll, user_id: userId }))
-    }
+    if (t.parent_id) await rollUpParent(t.parent_id)
     pushPullOnce({ userId }).catch(err => console.error('sync', err))
     setMenuFor(null)
     undo.push(`Deleted "${t.title}"`, async () => {
@@ -94,13 +105,7 @@ export function TaskList({ userId, filter, projectId = null, tag = null, sort = 
         await applyLocalOp(await generateOp({ entity_kind: 'task', entity_id: r.id, op_type: 'update', payload: resurrectPayload('task', r), user_id: userId }))
       }
       // Re-derive the parent's completion after resurrecting a sub-task.
-      if (t.parent_id) {
-        const all = await db.tasks.where('user_id').equals(userId).toArray()
-        const parent = all.find(x => x.id === t.parent_id)
-        const siblings = all.filter(x => x.parent_id === t.parent_id && !x.deleted_at)
-        const roll = parent && !parent.deleted_at ? rollupOps(parent, siblings, new Date().toISOString()) : null
-        if (parent && roll) await applyLocalOp(await generateOp({ entity_kind: 'task', entity_id: parent.id, op_type: 'update', payload: roll, user_id: userId }))
-      }
+      if (t.parent_id) await rollUpParent(t.parent_id)
       pushPullOnce({ userId }).catch(err => console.error('sync', err))
     })
   }
@@ -151,6 +156,7 @@ export function TaskList({ userId, filter, projectId = null, tag = null, sort = 
             readOnly={hasChildren}
             onCheckedChange={() => { if (!hasChildren) toggleComplete(t) }}
             aria-label={hasChildren ? `${t.title}: ${progress!.done} of ${progress!.total} sub-tasks done` : (isCompleted ? `Mark "${t.title}" open` : `Complete "${t.title}"`)}
+            data-row-focus="check"
             className="mr-1 size-[22px] rounded-md border-muted-foreground bg-card after:-inset-[11px]"
           />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5 lg:flex-row lg:items-center lg:gap-3.5">
@@ -191,8 +197,9 @@ export function TaskList({ userId, filter, projectId = null, tag = null, sort = 
                 )}
                 <EntryTimestamp occurredAt={t.created_at} className="tabular-nums" />
                 {isOverdue && t.nudge_muted_at && (
-                  <span className="inline-flex items-center" aria-label="Reminders muted">
-                    <BellOff className="size-3.5" />
+                  <span className="inline-flex items-center">
+                    <BellOff className="size-3.5" aria-hidden />
+                    <span className="sr-only">Reminders muted</span>
                   </span>
                 )}
               </span>

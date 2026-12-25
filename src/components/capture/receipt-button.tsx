@@ -74,9 +74,8 @@ export function ReceiptButton({ disabled, onParsed }: Props) {
           ? <Loader2 className="size-5 animate-spin motion-reduce:animate-none" aria-hidden />
           : <Camera className="size-5" aria-hidden />}
       </Button>
-      {status && (
-        <span role="status" className={cn('min-w-0 truncate text-[13px]', state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>{status}</span>
-      )}
+      {/* Mounted up front, so screen readers hear the text when it appears. */}
+      <span role="status" className={cn('min-w-0 truncate text-[13px] empty:hidden', state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>{status}</span>
     </div>
   )
 }

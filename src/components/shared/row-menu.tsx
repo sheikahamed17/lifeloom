@@ -39,6 +39,7 @@ export function RowMenu({ label, items, open, onOpenChange, triggerClassName }: 
       <DropdownMenuTrigger
         render={<Button variant="ghost" size="icon-lg" className={cn('shrink-0 text-muted-foreground hover:text-foreground', triggerClassName)} />}
         aria-label={label}
+        data-row-focus="menu"
         onClick={stop}
       >
         <MoreHorizontal className="size-5" aria-hidden />

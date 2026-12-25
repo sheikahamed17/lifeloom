@@ -8,6 +8,7 @@ import { SwipeRow } from '@/components/shared/swipe-row'
 import { RowMenu } from '@/components/shared/row-menu'
 import { useUndo } from '@/components/providers/undo-provider'
 import { resurrectPayload } from '@/lib/undo-delete'
+import { keepRowFocus } from '@/lib/row-focus'
 import { searchNotes } from '@/lib/search-notes'
 import { EntryTimestamp } from '@/components/money/entry-timestamp'
 import { sortByDate, type DateSort } from '@/lib/list-sort'
@@ -37,6 +38,7 @@ export function NotesList({ userId, selectedTag, searchQuery = '', sort = 'newes
   }, [notes, searchQuery, selectedTag, sort])
 
   async function deleteNote(e: NoteRow) {
+    keepRowFocus(e.id, 'menu')
     const op = await generateOp({
       entity_kind: 'note', entity_id: e.id,
       op_type: 'delete', payload: {},

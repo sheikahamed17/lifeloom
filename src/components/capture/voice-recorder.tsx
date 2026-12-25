@@ -151,11 +151,10 @@ export function VoiceRecorder({ onParsed, onTranscript, transcribeOnly, disabled
             : state === 'recording' ? <Square className="size-4 fill-current" aria-hidden />
             : <Mic className="size-5" aria-hidden />}
         </Button>
-        {status && (
-          <span role="status" className={cn('min-w-0 truncate text-[13px]', state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
-            {status}
-          </span>
-        )}
+        {/* Mounted up front, so screen readers hear the text when it appears. */}
+        <span role="status" className={cn('min-w-0 truncate text-[13px] empty:hidden', state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
+          {status}
+        </span>
       </div>
     )
   }
@@ -177,9 +176,7 @@ export function VoiceRecorder({ onParsed, onTranscript, transcribeOnly, disabled
           <div className="pointer-events-none absolute inset-0 rounded-full border-2 border-foreground/40 motion-safe:animate-pulse" />
         )}
       </div>
-      {status && (
-        <p role="status" className={cn('text-[13px]', state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>{status}</p>
-      )}
+      <p role="status" className={cn('text-[13px] empty:hidden', state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>{status}</p>
     </div>
   )
 }

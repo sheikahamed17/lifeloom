@@ -8,6 +8,7 @@ import { SwipeRow } from '@/components/shared/swipe-row'
 import { RowMenu } from '@/components/shared/row-menu'
 import { useUndo } from '@/components/providers/undo-provider'
 import { resurrectPayload } from '@/lib/undo-delete'
+import { keepRowFocus } from '@/lib/row-focus'
 import { EntryTimestamp } from '@/components/money/entry-timestamp'
 import { sortByDate, type DateSort } from '@/lib/list-sort'
 import type { LearningRow } from '@/lib/dexie'
@@ -30,6 +31,7 @@ export function LearningList({ userId, selectedTag, sort = 'newest', onEdit }: P
   }, [learnings, selectedTag, sort])
 
   async function deleteLearning(e: LearningRow) {
+    keepRowFocus(e.id, 'menu')
     const op = await generateOp({
       entity_kind: 'learning', entity_id: e.id,
       op_type: 'delete', payload: {},

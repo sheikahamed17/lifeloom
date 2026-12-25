@@ -78,6 +78,7 @@ import { saveReceiptDraft, listReceiptDrafts, deleteReceiptDraft, pickNextReceip
 import type { MoneyPayload } from '@/lib/op-schemas/money'
 import { computeNextDue } from '@/lib/recurring'
 import { withWebLock } from '@/lib/web-lock'
+import { focusRow } from '@/lib/row-focus'
 
 // Delegate to the same engine the cron uses so the FIRST next_due_at clamps
 // day-of-month identically to subsequent fires (Jan 31 + 1mo → Feb 28, not
@@ -138,11 +139,52 @@ function AppPageInner() {
   }
   const captureResultRef = useRef<HTMLDivElement>(null)
 
+  // The editor takes focus when it opens and gives it back when it closes: to the row
+  // that was being edited, else (keyboard users) to the capture field. Pointer users
+  // after a new capture are left alone, so a phone keyboard doesn't pop back up.
+  const chipRef = useRef<HTMLDivElement>(null)
+  const chipReturnRow = useRef<string | null>(null)
+  const chipWasOpen = useRef(false)
+  const lastInputKeyboard = useRef(false)
+  useEffect(() => {
+    const onKey = () => { lastInputKeyboard.current = true }
+    const onPointer = () => { lastInputKeyboard.current = false }
+    document.addEventListener('keydown', onKey, true)
+    document.addEventListener('pointerdown', onPointer, true)
+    return () => {
+      document.removeEventListener('keydown', onKey, true)
+      document.removeEventListener('pointerdown', onPointer, true)
+    }
+  }, [])
+  useEffect(() => { if (editId) chipReturnRow.current = editId }, [editId])
+  const chipOpen = draft !== null
+  useEffect(() => {
+    if (chipOpen) {
+      chipWasOpen.current = true
+      const root = chipRef.current
+      if (root && !root.contains(document.activeElement)) {
+        root.querySelector<HTMLElement>('[role="group"]')?.focus({ preventScroll: true })
+      }
+      return
+    }
+    if (!chipWasOpen.current) return
+    chipWasOpen.current = false
+    const rowId = chipReturnRow.current
+    chipReturnRow.current = null
+    const active = document.activeElement
+    if (active && active !== document.body && active.isConnected) return
+    if (rowId && focusRow(rowId, 'menu')) return
+    if (lastInputKeyboard.current) captureInputRef.current?.focus()
+  }, [chipOpen])
+
   // "/" jumps to the capture field from anywhere on the page (frequent-user shortcut).
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
-      if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.defaultPrevented) return
+      // Not while typing, and not while a dialog, menu or list box is open: there "/" belongs to it.
+      const target = e.target instanceof Element ? e.target : null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
       e.preventDefault()
       captureInputRef.current?.focus()
     }
@@ -1031,9 +1073,10 @@ function AppPageInner() {
                     <CircleHelp className="size-5" aria-hidden />
                   </Button>
                 </div>
-                {!online && (
-                  <p role="status" className="px-1 text-[13px] font-medium text-warning lg:px-0">Offline: saved on this device</p>
-                )}
+                {/* Mounted up front, so screen readers hear the text when it appears. */}
+                <p role="status" className="px-1 text-[13px] font-medium text-warning empty:hidden lg:px-0">{!online && 'Offline: saved on this device'}</p>
+                {/* The visible "waiting to send" line sits with the results, which hide when empty; this is its announcement. */}
+                <p aria-live="polite" className="sr-only">{queuedCount > 0 && `${queuedCount} capture${queuedCount === 1 ? '' : 's'} waiting to send`}</p>
                 <p className="hidden text-[13px] text-muted-foreground lg:block">Money from your bank emails is added for you.</p>
               </div>
             </form>
@@ -1055,12 +1098,13 @@ function AppPageInner() {
               )}
 
               {queuedCount > 0 && (
-                <p aria-live="polite" className="text-[13px] text-muted-foreground">
+                <p className="text-[13px] text-muted-foreground">
                   {queuedCount} capture{queuedCount === 1 ? '' : 's'} waiting to send
                 </p>
               )}
 
               {draft && (
+                <div ref={chipRef} className="contents">
                 <ConfirmationChip
                   userId={user.id}
                   draft={draft}
@@ -1073,6 +1117,7 @@ function AppPageInner() {
                     setEditId(null)
                   }}
                 />
+                </div>
               )}
 
               {assistantPlan && (

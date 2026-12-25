@@ -20,6 +20,7 @@ import { useAllPeople } from '@/hooks/use-all-people'
 import { isLoanPayment, sharesByEntry, yourShare } from '@/lib/shares'
 import { useUndo } from '@/components/providers/undo-provider'
 import { resurrectPayload } from '@/lib/undo-delete'
+import { keepRowFocus } from '@/lib/row-focus'
 import { useUserPrefs } from '@/hooks/use-user-prefs'
 import { useFxRates } from '@/hooks/use-fx-rates'
 import { currencySymbol, formatMinor } from '@/lib/currency'
@@ -110,6 +111,7 @@ export function MoneyList({ userId, onEdit, filter, sort }: Props) {
   }
 
   async function deleteEntry(e: MoneyEntryRow) {
+    keepRowFocus(e.id, 'menu')
     await applyLocalOp(await generateOp({ entity_kind: 'money', entity_id: e.id, op_type: 'delete', payload: {}, user_id: userId }))
     pushPullOnce({ userId }).catch(err => console.error('sync', err))
     undo.push(`Deleted ${formatAmount(e)}`, async () => {
@@ -172,7 +174,7 @@ export function MoneyList({ userId, onEdit, filter, sort }: Props) {
                   label={`Actions for ${g.parts.length}-way split`}
                   open={menuFor === g.groupId}
                   onOpenChange={o => setMenuFor(o ? g.groupId : null)}
-                  items={[{ label: `Delete split (${g.parts.length} parts)`, icon: Trash2, destructive: true, onSelect: () => deleteGroup(g.parts) }]}
+                  items={[{ label: `Delete split (${g.parts.length} parts)`, icon: Trash2, destructive: true, onSelect: () => { keepRowFocus(g.groupId, 'menu'); deleteGroup(g.parts) } }]}
                 />
               </div>
             </div>

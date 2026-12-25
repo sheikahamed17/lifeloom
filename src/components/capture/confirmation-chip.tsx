@@ -189,7 +189,7 @@ function ConfirmationChipMoney({
   }
 
   return (
-    <div role="group" aria-label={isEdit ? 'Edit entry' : 'New entry'}>
+    <div role="group" tabIndex={-1} aria-label={isEdit ? 'Edit entry' : 'New entry'}>
       <div className={cn(CHIP_HEAD, 'pb-0')}>
         <h2 className={cn(CHIP_TITLE, 'pb-2.5')}>{d.direction === 'out' ? 'Spend' : 'Income'}</h2>
         <Button
@@ -611,7 +611,7 @@ function ConfirmationChipTask({
     : 'no due date'
 
   return (
-    <div role="group" aria-label={isEdit ? 'Edit task' : 'New task'}>
+    <div role="group" tabIndex={-1} aria-label={isEdit ? 'Edit task' : 'New task'}>
       <div className={CHIP_HEAD}>
         <h2 className={CHIP_TITLE}>Task</h2>
       </div>
@@ -758,7 +758,7 @@ function ConfirmationChipLearning({
   }
 
   return (
-    <div role="group" aria-label={isEdit ? 'Edit learning' : 'New learning'}>
+    <div role="group" tabIndex={-1} aria-label={isEdit ? 'Edit learning' : 'New learning'}>
       <div className={CHIP_HEAD}>
         <h2 className={CHIP_TITLE}>Learning</h2>
       </div>
@@ -902,7 +902,7 @@ function ConfirmationChipNote({
   }
 
   return (
-    <div role="group" aria-label={isEdit ? 'Edit note' : 'New note'}>
+    <div role="group" tabIndex={-1} aria-label={isEdit ? 'Edit note' : 'New note'}>
       <div className={CHIP_HEAD}>
         <h2 className={CHIP_TITLE}>Note</h2>
       </div>
@@ -1037,7 +1037,7 @@ function ConfirmationChipSettle({ userId, draft, onConfirm, onCancel }: {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-2xl bg-card p-4" role="group" aria-label="Paid back">
+    <div className="flex flex-col gap-3 rounded-2xl bg-card p-4" role="group" tabIndex={-1} aria-label="Paid back">
       <h2 className="text-[15px] font-semibold">{draft.owed > 0 ? 'Paid back' : `Money from ${draft.person_name}`}</h2>
       <p className="text-[15px]">
         <span className="font-semibold">{draft.person_name}</span> paid{' '}
@@ -1084,7 +1084,7 @@ function ConfirmationChipBudget({ draft, onConfirm, onCancel }: {
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-card py-2.5 pl-4 pr-2.5">
+    <div role="group" tabIndex={-1} aria-label="New budget" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-card py-2.5 pl-4 pr-2.5">
       <span className="text-[15px]">
         Budget · <span className="font-semibold">{draft.category_name}</span> ·{' '}
         <span className="tabular-nums">{currencySymbol(draft.currency)}{major.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>/mo

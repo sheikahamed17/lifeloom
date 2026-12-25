@@ -14,7 +14,8 @@ type Props = {
 /**
  * The month at a glance inside the green summary panel: one thin bar per day, height in
  * proportion to that day's spend. Past days are light, today is highlighted, days still to
- * come are stubs. Single series, so no legend; each bar's title is the hover layer.
+ * come are stubs. Single series, so no legend; each bar's title is the hover layer, and
+ * a screen-reader-only list gives every day's amount to those who can't hover.
  */
 export function DayStrip({ days, today, labels, format }: Props) {
   const last = days.length
@@ -43,7 +44,12 @@ export function DayStrip({ days, today, labels, format }: Props) {
           )
         })}
       </div>
-      <div className="flex justify-between text-xs text-panel-muted">
+      <ul className="sr-only" aria-label="Spend by day">
+        {days.slice(0, Math.min(today, last)).map((amount, i) => (
+          <li key={i}>{labels[i]}: {format(amount)}</li>
+        ))}
+      </ul>
+      <div className="flex justify-between text-xs text-panel-muted" aria-hidden>
         <span className={today === 1 ? mark : undefined}>{today === 1 ? 'Today' : labels[0]}</span>
         {today > 1 && today < last && <span className={mark}>Today</span>}
         <span className={today === last ? mark : undefined}>{today === last ? 'Today' : labels[last - 1]}</span>

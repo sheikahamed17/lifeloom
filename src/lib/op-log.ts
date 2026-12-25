@@ -24,8 +24,25 @@ export const RESERVED_PAYLOAD_KEYS: ReadonlySet<string> = new Set([
   '__proto__', 'constructor', 'prototype',
 ])
 
+/**
+ * `keep_deleted: true` on an update means "edit this row only if it is still
+ * there": the update never brings a deleted row back. Automatic bulk edits set it
+ * (category merge and dedupe, account auto-tag, "file all like this", assistant
+ * plans): they run over what this device has, which may still include a row
+ * another device deleted that this one hasn't pulled yet. Undo and the owner's own
+ * edits leave it out, so they keep the rule that a later update undeletes.
+ * It is a control flag, not data: never stored on the row and never given an HLC.
+ */
+export const KEEP_DELETED = 'keep_deleted'
+export const CONTROL_PAYLOAD_KEYS: ReadonlySet<string> = new Set([KEEP_DELETED])
+
+/** `payload` marked so the update never undeletes its row (see KEEP_DELETED). */
+export function keepDeleted<T extends Record<string, unknown>>(payload: T): T & { keep_deleted: true } {
+  return { ...payload, keep_deleted: true }
+}
+
 const dataEntries = (payload: Record<string, unknown>) =>
-  Object.entries(payload).filter(([k]) => !RESERVED_PAYLOAD_KEYS.has(k))
+  Object.entries(payload).filter(([k]) => !RESERVED_PAYLOAD_KEYS.has(k) && !CONTROL_PAYLOAD_KEYS.has(k))
 
 export function applyOp(existing: EntityRow | undefined, op: Op): EntityRow {
   const now = hlcToIso(op.hlc)
@@ -92,8 +109,10 @@ function applyUpdate(existing: EntityRow, op: Op, now: string): EntityRow {
     }
   }
 
-  // Resurrection: an update with HLC later than deleted_at clears the tombstone
-  if (existing.deleted_at && isLater(op.hlc, existing.field_hlcs.deleted_at)) {
+  // Resurrection: an update with HLC later than deleted_at clears the tombstone,
+  // unless it is an automatic edit marked keep_deleted (its fields still apply
+  // under the tombstone by LWW, so a later Undo of the delete shows them).
+  if (existing.deleted_at && op.payload[KEEP_DELETED] !== true && isLater(op.hlc, existing.field_hlcs.deleted_at)) {
     next.deleted_at = null
     next.field_hlcs.deleted_at = op.hlc
     mutated = true

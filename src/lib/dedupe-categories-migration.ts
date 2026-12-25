@@ -2,6 +2,7 @@ import { db } from '@/lib/dexie'
 import { generateOp, applyLocalOp } from '@/lib/sync-client'
 import { planCategoryDedupe, type DedupeCat } from '@/lib/category-dedupe'
 import { DEFAULT_CATEGORIES } from '@/lib/seed-categories'
+import { keepDeleted } from '@/lib/op-log'
 
 const FLAG = 'categories-deduped-v1'
 
@@ -32,7 +33,8 @@ export async function runCategoryDedupeOnce({ userId }: { userId: string }): Pro
   }
 
   const apply = async (entity_kind: 'category' | 'money' | 'recurring' | 'budget', entity_id: string, op_type: 'create' | 'update' | 'delete', payload: Record<string, unknown>) => {
-    const op = await generateOp({ entity_kind, entity_id, op_type, payload, user_id: userId })
+    // Updates run over this device's copy, which may still hold rows deleted elsewhere: never undelete them.
+    const op = await generateOp({ entity_kind, entity_id, op_type, payload: op_type === 'update' ? keepDeleted(payload) : payload, user_id: userId })
     await applyLocalOp(op)
   }
 

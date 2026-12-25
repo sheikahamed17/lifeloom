@@ -58,3 +58,16 @@ describe('planCategoryMerge', () => {
     expect(planCategoryMerge('x', 'x', { ...EMPTY, money: [money({ id: 'm1', category_id: 'x' })] })).toEqual([])
   })
 })
+
+describe('planCategoryMerge — never undeletes', () => {
+  it('marks every update keep_deleted, so a row deleted on another device stays deleted', () => {
+    const ops = planCategoryMerge('src', 'tgt', {
+      money: [{ id: 'm1', category_id: 'src' }] as never,
+      recurring: [{ id: 'r1', category_id: 'src' }] as never,
+      budgets: [{ id: 'src', category_id: 'src', amount: 100, currency: 'INR' }, { id: 'tgt', category_id: 'tgt', amount: 50, currency: 'INR' }] as never,
+    })
+    const updates = ops.filter(o => o.op_type === 'update')
+    expect(updates.length).toBe(3)
+    expect(updates.every(o => (o.payload as { keep_deleted?: boolean }).keep_deleted === true)).toBe(true)
+  })
+})

@@ -1,5 +1,5 @@
 import type { Op } from '@/types/ops'
-import { RESERVED_PAYLOAD_KEYS } from '@/lib/op-log'
+import { RESERVED_PAYLOAD_KEYS, KEEP_DELETED } from '@/lib/op-log'
 
 /**
  * Server-side sanity checks for an op's payload before /api/sync stores it.
@@ -113,6 +113,7 @@ export function validateOpPayload(op: Op): string | null {
   if (JSON.stringify(op.payload).length > OP_PAYLOAD_MAX_BYTES) return `payload too large (over ${OP_PAYLOAD_MAX_BYTES} bytes)`
   const reserved = Object.keys(op.payload).find(k => RESERVED_PAYLOAD_KEYS.has(k))
   if (reserved) return `${reserved} is set by the server and can't be in a payload`
+  if (Object.hasOwn(op.payload, KEEP_DELETED) && (op.op_type !== 'update' || op.payload[KEEP_DELETED] !== true)) return `${KEEP_DELETED} must be true, and only on an update`
   if (op.op_type === 'delete') return null
   const rules = RULES[op.entity_kind]
   if (!rules) return null

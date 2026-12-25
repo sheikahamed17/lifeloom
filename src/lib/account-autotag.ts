@@ -1,5 +1,6 @@
 import { db, type MoneyEntryRow } from '@/lib/dexie'
 import { generateOp, applyLocalOp, pushPullOnce } from '@/lib/sync-client'
+import { keepDeleted } from '@/lib/op-log'
 
 type Tag = { id: string; account_id: string }
 
@@ -38,7 +39,7 @@ async function writeChunked(
       if (!row || row.deleted_at || !keep(row, t)) continue
       await applyLocalOp(await generateOp({
         entity_kind: 'money', entity_id: t.id,
-        op_type: 'update', payload: { account_id: value(t) },
+        op_type: 'update', payload: keepDeleted({ account_id: value(t) }),
         user_id: userId,
       }))
       inChunk++

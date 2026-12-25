@@ -107,3 +107,15 @@ describe('validateOpPayload — ops that used to break sync for every device', (
     expect(validateOpPayload(op('category', { match_merchants: 'x'.repeat(MATCH_MERCHANTS_MAX_LENGTH + 1) }, 'update'))).toMatch(/match_merchants is longer/)
   })
 })
+
+describe('validateOpPayload — keep_deleted', () => {
+  it('accepts keep_deleted: true on an update', () => {
+    expect(validateOpPayload(op('money', { category_id: 'c1', keep_deleted: true }, 'update'))).toBeNull()
+  })
+  it('refuses any other value, or the flag on a create or delete', () => {
+    expect(validateOpPayload(op('money', { category_id: 'c1', keep_deleted: false }, 'update'))).toMatch(/keep_deleted/)
+    expect(validateOpPayload(op('money', { category_id: 'c1', keep_deleted: 'yes' }, 'update'))).toMatch(/keep_deleted/)
+    expect(validateOpPayload(op('money', { amount: 1, currency: 'INR', keep_deleted: true }, 'create'))).toMatch(/keep_deleted/)
+    expect(validateOpPayload(op('money', { keep_deleted: true }, 'delete'))).toMatch(/keep_deleted/)
+  })
+})

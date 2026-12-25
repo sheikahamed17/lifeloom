@@ -44,7 +44,9 @@ try {
   const files = globSync('**/*', {
     cwd: publicDir,
     nodir: true,
-    ignore: ['sw.js', '**/*.map', '**/manifest*.json'],
+    // _headers, _redirects and _routes.json are Cloudflare config read at deploy,
+    // never served: each 404s, and one failed precache fetch fails the install.
+    ignore: ['sw.js', '**/*.map', '**/manifest*.json', '_headers', '_redirects', '_routes.json'],
   })
 
   // Create precache manifest. Normalize path separators: glob returns native "\" on

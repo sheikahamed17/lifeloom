@@ -1,7 +1,15 @@
 import { defaultCache } from '@serwist/next/worker'
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist'
-import { ExpirationPlugin, NetworkFirst, NetworkOnly, Serwist } from 'serwist'
-import { OFFLINE_API_CACHE, apiCachePolicy } from '../lib/sw-routes'
+import { CacheFirst, ExpirationPlugin, NetworkFirst, NetworkOnly, Serwist } from 'serwist'
+import type { RouteMatchCallbackOptions } from 'serwist'
+import {
+  OFFLINE_API_CACHE,
+  SHELL_MAX_AGE_SECONDS,
+  SHELL_PAGES_CACHE,
+  SHELL_STATIC_CACHE,
+  apiCachePolicy,
+  shellCachePolicy,
+} from '../lib/sw-routes'
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -10,6 +18,9 @@ declare global {
 }
 
 declare const self: ServiceWorkerGlobalScope
+
+const shellPolicy = ({ url, request, sameOrigin }: RouteMatchCallbackOptions) =>
+  shellCachePolicy({ pathname: url.pathname, sameOrigin, mode: request.mode, rsc: request.headers.get('RSC') })
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
@@ -30,6 +41,22 @@ const serwist = new Serwist({
     {
       matcher: ({ url, sameOrigin }) => sameOrigin && apiCachePolicy(url.pathname) === 'network-only',
       handler: new NetworkOnly(),
+    },
+    // The app shell for 30 days, not defaultCache's 24 hours (sw-routes.ts says why).
+    {
+      matcher: opts => shellPolicy(opts) === 'static',
+      handler: new CacheFirst({
+        cacheName: SHELL_STATIC_CACHE,
+        plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: SHELL_MAX_AGE_SECONDS, maxAgeFrom: 'last-used' })],
+      }),
+    },
+    {
+      matcher: opts => shellPolicy(opts) === 'page',
+      handler: new NetworkFirst({
+        cacheName: SHELL_PAGES_CACHE,
+        networkTimeoutSeconds: 10,
+        plugins: [new ExpirationPlugin({ maxEntries: 64, maxAgeSeconds: SHELL_MAX_AGE_SECONDS })],
+      }),
     },
     ...defaultCache,
   ],

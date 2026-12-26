@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback } from 'react'
 import { Trash2, Plus } from 'lucide-react'
 import { authClient } from '@/lib/auth-client'
+import { needsFreshSignIn } from '@/lib/auth-errors'
+import { useDemo } from '@/hooks/use-demo'
 import { setPin as savePin, clearPin, isPinSet, verifyPin } from '@/lib/pin-lock'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -35,6 +37,13 @@ export default function SecurityPage() {
   const [next, setNext] = useState('')
   const [pinMsg, setPinMsg] = useState('')
   const [removing, setRemoving] = useState<PasskeyRow | null>(null)
+  // Adding a passkey needs a sign-in from the last day (src/lib/auth-errors.ts).
+  const [staleSignIn, setStaleSignIn] = useState(false)
+  const [linkSent, setLinkSent] = useState(false)
+  const [confirmSignOutOthers, setConfirmSignOutOthers] = useState(false)
+  const [othersMsg, setOthersMsg] = useState('')
+  const { data: sessionData } = authClient.useSession()
+  const { demoMode } = useDemo()
 
   useEffect(() => {
     async function loadPasskeys() {
@@ -53,10 +62,30 @@ export default function SecurityPage() {
     setBusy(true); setError('')
     try {
       const res = await authClient.passkey.addPasskey({ name: 'This device' })
-      if (res?.error) setError(res.error.message ?? 'Could not add passkey.')
+      if (res?.error && needsFreshSignIn(res.error)) setStaleSignIn(true)
+      else if (res?.error) setError(res.error.message ?? 'Could not add passkey.')
       await refresh()
     } catch {
       setError('Passkey registration was cancelled or is unsupported on this device.')
+    } finally { setBusy(false) }
+  }
+
+  async function sendFreshLink() {
+    const email = sessionData?.user?.email
+    if (!email) { setError('Couldn’t tell which email to send the link to. Sign out and in again, then add the passkey.'); return }
+    setBusy(true); setError('')
+    try {
+      const res = await authClient.signIn.magicLink({ email, callbackURL: '/settings/security' })
+      if (res?.error) setError(res.error.message ?? 'Couldn’t send the link.')
+      else setLinkSent(true)
+    } finally { setBusy(false) }
+  }
+
+  async function signOutOthers() {
+    setBusy(true); setOthersMsg('')
+    try {
+      const res = await authClient.revokeOtherSessions()
+      setOthersMsg(res?.error ? (res.error.message ?? 'Couldn’t sign out the other devices.') : 'Every other device is signed out. This one stays signed in.')
     } finally { setBusy(false) }
   }
 
@@ -83,7 +112,7 @@ export default function SecurityPage() {
   }
 
   return (
-    <PageShell title="Security" back={{ href: '/settings', label: 'Settings' }} description="Passkeys for sign-in and a PIN for this device.">
+    <PageShell title="Security" back={{ href: '/settings', label: 'Settings' }} description="Passkeys for sign-in, a PIN for this device, and signing out other devices.">
       <SettingsCard
         title="Passkeys"
         action={passkeys.length > 0 ? <p className={COUNT}>{passkeys.length} saved</p> : undefined}
@@ -119,12 +148,53 @@ export default function SecurityPage() {
         <Button variant="outline" onClick={addPasskey} disabled={busy} className="mt-4 h-12 gap-2 text-[15px] lg:w-fit lg:px-6">
           {busy ? <Spinner className="size-4" aria-hidden /> : <Plus className="size-4" aria-hidden />} {busy ? 'Working…' : 'Add passkey'}
         </Button>
+        {staleSignIn && (
+          <Alert className={cn(ALERT, 'mt-3 flex flex-col items-start gap-2')}>
+            <AlertDescription className="text-foreground">
+              {linkSent
+                ? 'Link sent. Open it on this device, then add the passkey again.'
+                : 'To add a passkey, you need to have signed in within the last day. We’ll email you a sign-in link that brings you back here.'}
+            </AlertDescription>
+            {!linkSent && <Button variant="outline" onClick={sendFreshLink} disabled={busy}>Email me a sign-in link</Button>}
+          </Alert>
+        )}
         {error && (
           <Alert variant="destructive" className={cn(ALERT, 'mt-3')}>
             <AlertDescription className="text-destructive">{error}</AlertDescription>
           </Alert>
         )}
       </SettingsCard>
+
+      <SettingsCard title="Other devices" className="gap-0" contentClassName="gap-0">
+        <p className={cn(HELP, 'pt-3')}>
+          {demoMode
+            ? 'The public demo has no real sign-ins, so there is nothing to sign out.'
+            : 'Lost a phone, or signed in on a computer that isn’t yours? Sign out everywhere except this device. Anything they haven’t synced yet stays on them until they sign in again.'}
+        </p>
+        {othersMsg && (
+          <Alert role="status" className={cn(ALERT, 'mt-4')}>
+            <AlertDescription className="text-foreground">{othersMsg}</AlertDescription>
+          </Alert>
+        )}
+        <Button variant="outline" onClick={() => setConfirmSignOutOthers(true)} disabled={busy || demoMode} className="mt-4 h-12 text-[15px] lg:w-fit lg:px-6">
+          Sign out other devices
+        </Button>
+      </SettingsCard>
+
+      <AlertDialog open={confirmSignOutOthers} onOpenChange={setConfirmSignOutOthers}>
+        <AlertDialogContent className="gap-5 rounded-3xl p-6">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-[19px] font-bold tracking-[-0.02em]">Sign out every other device?</AlertDialogTitle>
+            <AlertDialogDescription>
+              They’ll need a new sign-in link to come back. Anything they haven’t synced yet stays on them until then.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="mx-0 mb-0 rounded-none border-0 bg-transparent p-0">
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setConfirmSignOutOthers(false); signOutOthers() }}>Sign out others</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <SettingsCard
         title="App PIN"

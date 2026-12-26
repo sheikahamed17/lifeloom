@@ -9,7 +9,9 @@ Each release is also published with notes on
 
 ## [Unreleased]
 
-Merged to `main` since 1.9.0 (#49 to #95). Migrations `0034`–`0039`, applied by the deploy workflows.
+## [2.0.0] — 2026-12-26
+
+Merged to `main` since 1.9.0 (#49 to #97). Migrations `0034`–`0039`, applied by the deploy workflows.
 
 ### Added
 - **Payday months.** Settings → Preferences → Money month → *Start each month on payday* (off by default). "This month" then runs from the last working day of the month before, or from a salary logged up to 7 days earlier, on Money home, budgets and budget alerts, card spend, the money list, analytics and answers. "This month so far" in answers and assistant plans follows it too. Nothing is rewritten, so turning it off regroups history into calendar months. Migration `0034_user_prefs_payday_month.sql`. ([#55](https://github.com/sheikahamed17/lifeloom/pull/55), [#57](https://github.com/sheikahamed17/lifeloom/pull/57))
@@ -24,6 +26,7 @@ Merged to `main` since 1.9.0 (#49 to #95). Migrations `0034`–`0039`, applied b
 - **One entry per payment (twin check).** An imported bank alert and a recurring rule's entry for the same payment (same amount and direction, within 3 days, on a compatible account) become one entry, whichever arrives second. No migration. ([#63](https://github.com/sheikahamed17/lifeloom/pull/63))
 - **Account forms ask for today's figure:** the balance today, what a card owes today, or what's left to pay on a loan, instead of a figure from the day the account started. ([#63](https://github.com/sheikahamed17/lifeloom/pull/63))
 - **Next.js 16.5.1 with OpenNext Cloudflare 1.21.0.** A `preview/**` branch is now built and uploaded to the demo Worker as a version with no traffic, to check an upgrade before it goes live. ([#73](https://github.com/sheikahamed17/lifeloom/pull/73))
+- **HDFC's UPI email alerts are read as payments,** for a savings account and a RuPay credit card alike. From 1 Jan 2027 HDFC emails UPI payments of ₹500 or less instead of texting them, so the email import is the only alert for those. ([#97](https://github.com/sheikahamed17/lifeloom/pull/97))
 - Examples, placeholders and tests use made-up card digits and figures. ([#60](https://github.com/sheikahamed17/lifeloom/pull/60), [#61](https://github.com/sheikahamed17/lifeloom/pull/61), [#71](https://github.com/sheikahamed17/lifeloom/pull/71))
 
 ### Fixed
@@ -321,7 +324,8 @@ See the [v1.1.0 release notes](https://github.com/sheikahamed17/lifeloom/release
 First stable release — the clean starting line.
 See the [v1.0.0 release notes](https://github.com/sheikahamed17/lifeloom/releases/tag/v1.0.0).
 
-[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v1.9.0...main
+[Unreleased]: https://github.com/sheikahamed17/lifeloom/compare/v2.0.0...main
+[2.0.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.9.0...v2.0.0
 [1.9.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.8.1...v1.9.0
 [1.8.1]: https://github.com/sheikahamed17/lifeloom/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/sheikahamed17/lifeloom/compare/v1.7.1...v1.8.0

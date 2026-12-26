@@ -1,12 +1,12 @@
 /**
- * Run all 3 agent adversarial fixtures against REAL Groq.
+ * Run the agent fixtures against REAL Groq.
  *
  * Usage:
  *   GROQ_API_KEY=gsk_... pnpm exec tsx scripts/eval-agents.ts
  *
  * Optional env vars:
  *   STRICT=1      — exit non-zero on any failure (default: warn but exit 0)
- *   AGENT=money|task|query  — run a single agent (default: all 3)
+ *   AGENT=money|task|query|sms  — run a single agent (default: all 4)
  *
  * Output per agent: PASS/FAIL line per case + summary + overall rate.
  */
@@ -14,6 +14,8 @@ import { makeGroqClient } from '../src/lib/agents/llm-client'
 import { parseMoneyEntry } from '../src/lib/agents/money-agent'
 import { parseTaskEntry } from '../src/lib/agents/task-agent'
 import { parseMoneyQuery } from '../src/lib/agents/query-money-agent'
+import { parseSms } from '../src/lib/agents/sms-agent'
+import { SMS_CASES } from '../tests/fixtures/sms-agent-cases'
 import { CASES as MONEY_CASES, TEST_CATEGORIES as MONEY_TEST_CATEGORIES } from '../tests/fixtures/money-agent-cases'
 import { TASK_CASES, TEST_NOW_ISO as TASK_NOW_ISO, TEST_TZ as TASK_TZ } from '../tests/fixtures/task-agent-cases'
 import {
@@ -141,6 +143,36 @@ async function runQuery(client: ReturnType<typeof makeGroqClient>): Promise<{ na
   return { name: 'query_money_agent', passed, failed, total: QUERY_CASES.length, failures }
 }
 
+async function runSms(client: ReturnType<typeof makeGroqClient>): Promise<{ name: string; passed: number; failed: number; total: number; failures: string[] }> {
+  console.log(`\n===== sms_agent (${SMS_CASES.length} cases) =====`)
+  let passed = 0, failed = 0
+  const failures: string[] = []
+  for (const c of SMS_CASES) {
+    try {
+      const out = await parseSms({ client, text: c.text, defaultCurrency: 'INR' })
+      const issues: string[] = []
+      // merchant is free text (and a masked VPA may come back as null), so only the money fields are compared.
+      for (const k of ['is_transaction', 'amount', 'currency', 'direction'] as const) {
+        if (c.expect[k] !== undefined && out[k] !== c.expect[k]) issues.push(`${k}: got ${JSON.stringify(out[k])}, expected ${JSON.stringify(c.expect[k])}`)
+      }
+      if (issues.length === 0) {
+        passed++
+        console.log(`PASS ${c.id}`)
+      } else {
+        failed++
+        failures.push(`${c.id}: ${issues.join('; ')}`)
+        console.log(`FAIL ${c.id}`)
+        for (const i of issues) console.log(`  - ${i}`)
+      }
+    } catch (err) {
+      failed++
+      failures.push(`${c.id}: ${(err as Error).message}`)
+      console.log(`ERROR ${c.id} ${(err as Error).message}`)
+    }
+  }
+  return { name: 'sms_agent', passed, failed, total: SMS_CASES.length, failures }
+}
+
 async function main() {
   const apiKey = process.env.GROQ_API_KEY
   if (!apiKey) {
@@ -154,9 +186,10 @@ async function main() {
   if (!agentFilter || agentFilter === 'money') runners.push(() => runMoney(client))
   if (!agentFilter || agentFilter === 'task')  runners.push(() => runTask(client))
   if (!agentFilter || agentFilter === 'query') runners.push(() => runQuery(client))
+  if (!agentFilter || agentFilter === 'sms')   runners.push(() => runSms(client))
 
   if (runners.length === 0) {
-    console.error(`Unknown AGENT="${agentFilter}". Valid: money | task | query`)
+    console.error(`Unknown AGENT="${agentFilter}". Valid: money | task | query | sms`)
     process.exit(1)
   }
 

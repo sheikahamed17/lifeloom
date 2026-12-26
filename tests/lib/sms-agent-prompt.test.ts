@@ -17,3 +17,21 @@ describe('buildSmsAgentSystemPrompt', () => {
     expect(p).toContain('47500') // example: "INR 475.00" -> 47500 minor units
   })
 })
+
+describe('HDFC UPI email alerts (the only alert for UPI payments of Rs 500 or less from 1 Jan 2027)', () => {
+  const p = buildSmsAgentSystemPrompt('INR')
+
+  it('shows a worked example of the savings-account UPI debit email', () => {
+    expect(p).toMatch(/is debited from your account ending \d+ towards VPA/)
+    expect(p).toContain('"amount":4200')
+  })
+
+  it('shows a worked example of the RuPay credit card UPI debit email', () => {
+    expect(p).toMatch(/RuPay Credit Card/)
+    expect(p).toContain('"amount":12000')
+  })
+
+  it('says a "check this transaction" safety note does not make a debit a non-transaction', () => {
+    expect(p).toMatch(/safety note in a debit alert/i)
+  })
+})

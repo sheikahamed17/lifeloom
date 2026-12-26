@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { readStoredPrefs, writeStoredPrefs } from '@/lib/prefs-store'
+import { readStoredPrefs, writeStoredPrefs, prefsAreDeviceOnly, markPrefsDeviceOnly } from '@/lib/prefs-store'
 
 export type UserPrefs = {
   primary_currency: string
@@ -24,6 +24,9 @@ const listeners = new Set<(p: UserPrefs) => void>()
 async function fetchPrefs(): Promise<UserPrefs> {
   if (cached) return cached
   if (inFlight) return inFlight
+  // Demo visitor who changed a setting: their device's copy is the only one.
+  const own = prefsAreDeviceOnly() ? readStoredPrefs() : null
+  if (own) { cached = own; return own }
   inFlight = fetch('/api/user-prefs')
     .then(async r => {
       if (!r.ok) return readStoredPrefs() ?? DEFAULTS                  // 401 / 500 → last known, else defaults
@@ -67,6 +70,8 @@ export function useUserPrefs() {
       body: JSON.stringify(next),
     })
     if (!res.ok) throw new Error(`user-prefs PUT ${res.status}`)
+    const body = await res.json().catch(() => null) as { saved?: string } | null
+    if (body?.saved === 'device') markPrefsDeviceOnly()
     cached = next
     writeStoredPrefs(next)
     for (const l of listeners) l(next)

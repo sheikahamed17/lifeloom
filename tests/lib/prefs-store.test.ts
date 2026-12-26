@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { PREFS_KEY, parseStoredPrefs, readStoredPrefs, writeStoredPrefs } from '@/lib/prefs-store'
+import { PREFS_KEY, parseStoredPrefs, readStoredPrefs, writeStoredPrefs, prefsAreDeviceOnly, markPrefsDeviceOnly, PREFS_DEVICE_ONLY_KEY } from '@/lib/prefs-store'
 
 function memoryStore() {
   const m = new Map<string, string>()
@@ -35,5 +35,23 @@ describe('prefs-store', () => {
     const blocked = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
     expect(readStoredPrefs(blocked)).toBeNull()
     expect(() => writeStoredPrefs(prefs, blocked)).not.toThrow()
+  })
+})
+
+describe('prefs-store — device-only (public demo)', () => {
+  const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v) } } }
+  it('is off until the server says a save stayed on the device', () => {
+    const s = mem()
+    expect(prefsAreDeviceOnly(s)).toBe(false)
+    markPrefsDeviceOnly(s)
+    expect(prefsAreDeviceOnly(s)).toBe(true)
+  })
+  it('uses a "pulse" key, so sign-out clears it', () => {
+    expect(PREFS_DEVICE_ONLY_KEY.startsWith('pulse')).toBe(true)
+  })
+  it('never throws when storage is blocked', () => {
+    const blocked = { getItem: () => { throw new Error('blocked') }, setItem: () => { throw new Error('blocked') } }
+    expect(prefsAreDeviceOnly(blocked)).toBe(false)
+    expect(() => markPrefsDeviceOnly(blocked)).not.toThrow()
   })
 })

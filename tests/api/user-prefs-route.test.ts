@@ -38,11 +38,13 @@ const fakeDb = {
   }),
 }
 
+const cfEnv: { DB: null; DEMO_MODE?: string } = { DB: null }
+
 vi.mock('@/lib/auth', () => ({
   getSession: vi.fn().mockResolvedValue({ user: { id: 'u1' } }),
 }))
 vi.mock('@opennextjs/cloudflare', () => ({
-  getCloudflareContext: () => ({ env: { DB: null } }),
+  getCloudflareContext: () => ({ env: cfEnv }),
 }))
 vi.mock('@/lib/db', () => ({ createDb: () => fakeDb }))
 
@@ -205,6 +207,32 @@ describe('/api/user-prefs', () => {
 
     it('rejects a non-boolean', async () => {
       expect((await put({ payday_month: 'yes' })).status).toBe(400)
+    })
+  })
+
+  describe('PUT in the public demo', () => {
+    it('stores nothing for the shared user and tells the client to keep it on the device', async () => {
+      cfEnv.DEMO_MODE = 'true'
+      try {
+        const res = await PUT(new Request('http://x/api/user-prefs', {
+          method: 'PUT', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ primary_currency: 'USD', tz: 'America/New_York' }),
+        }))
+        expect(res.status).toBe(200)
+        expect(await res.json()).toEqual({ saved: 'device' })
+        expect(userPrefsTable).toHaveLength(0)
+      } finally { delete cfEnv.DEMO_MODE }
+    })
+
+    it('still refuses an invalid body', async () => {
+      cfEnv.DEMO_MODE = 'true'
+      try {
+        const res = await PUT(new Request('http://x/api/user-prefs', {
+          method: 'PUT', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ primary_currency: 'XYZ', tz: '' }),
+        }))
+        expect(res.status).toBe(400)
+      } finally { delete cfEnv.DEMO_MODE }
     })
   })
 })

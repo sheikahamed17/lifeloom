@@ -8,6 +8,8 @@ export function buildSmsAgentSystemPrompt(defaultCurrency: string): string {
     '  bill payment, an EMI, or an auto-debit / e-mandate / standing-instruction (SI) charge. Wording like',
     '  "has been successfully paid", "debited from", "spent on", "sent to", "charged", "withdrawn", or',
     '  "credited to" means money moved -> true. Treat auto-payments and e-mandate charges as real transactions.',
+    '  A safety note in a debit alert ("help you quickly check a recent UPI transaction", "if you did not make',
+    '  this transaction") does not make it a non-transaction: the money still moved -> true.',
     '  Set false ONLY for: OTPs, promotions/offers, pure balance/statement summaries, due-date reminders,',
     '  mandate SETUP/registration with no charge, and failed/declined/reversed alerts.',
     '- amount: integer in MINOR units — multiply the shown major amount by 100 (e.g. "Rs.500.00" -> 50000,',
@@ -24,6 +26,8 @@ export function buildSmsAgentSystemPrompt(defaultCurrency: string): string {
     '"Sent Rs.500 From HDFC Bank A/C x1234 To AMAZON On 03-08 UPI Ref 401234567890" -> {"is_transaction":true,"amount":50000,"currency":"INR","direction":"out","merchant":"AMAZON"}',
     '"Rs.2,000.00 credited to your A/C XX1234 by salary" -> {"is_transaction":true,"amount":200000,"currency":"INR","direction":"in","merchant":null}',
     '"Rs.3,000.00 credited to your A/c XX4821 by UPI from ARUN KUMAR S. UPI Ref 402345678901" -> {"is_transaction":true,"amount":300000,"currency":"INR","direction":"in","merchant":"ARUN KUMAR S"}',
+    '"Rs.35.00 is debited from your account ending 1234 towards VPA *********0000@okaxis (EXAMPLE TEA STALL) on 26-12-26." -> {"is_transaction":true,"amount":3500,"currency":"INR","direction":"out","merchant":"EXAMPLE TEA STALL"}',
+    '"We\'re sharing this alert to help you quickly check a recent UPI transaction made using your RuPay Credit Card. Transaction Details: Rs.165.00 has been debited from your RuPay Credit Card (ending 9999) Paid to *************0000@okbizaxis" -> {"is_transaction":true,"amount":16500,"currency":"INR","direction":"out","merchant":null}',
     '"Your OTP for the transaction is 123456. Do not share it." -> {"is_transaction":false}',
   ].join('\n')
 }

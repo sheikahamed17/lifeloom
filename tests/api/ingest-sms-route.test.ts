@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { hashSecret, makeIngestToken } from '@/lib/ingest-token'
+import { HDFC_UPI_ACCOUNT_EMAIL, HDFC_UPI_RUPAY_EMAIL } from '../fixtures/sms-agent-cases'
 
 type Row = Record<string, unknown>
 let prefsRow: Row | null = null
@@ -196,6 +197,24 @@ describe('POST /api/ingest/sms', () => {
     const res = await POST(reqS(goodToken, 'debited Rs.500 AMAZON via email', 'email'))
     expect((await res.json() as { added: boolean }).added).toBe(true)
     expect(storedPayload().source).toBe('email')
+  })
+
+  // From 1 Jan 2027 HDFC stops texting UPI payments of Rs 500 or less; the email
+  // forwarded by the Apps Script is then the only alert for them.
+  it('records a small HDFC UPI debit from its email alert, account and RuPay card alike', async () => {
+    parseSmsMock
+      .mockResolvedValueOnce({ is_transaction: true, amount: 3500, currency: 'INR', direction: 'out', merchant: 'EXAMPLE TEA STALL' })
+      .mockResolvedValueOnce({ is_transaction: true, amount: 16500, currency: 'INR', direction: 'out', merchant: null })
+    for (const text of [HDFC_UPI_ACCOUNT_EMAIL, HDFC_UPI_RUPAY_EMAIL]) {
+      const res = await POST(reqS(goodToken, text, 'email'))
+      expect(res.status).toBe(200)
+      expect((await res.json() as { added: boolean }).added).toBe(true)
+    }
+    expect(parseSmsMock.mock.calls.map(c => (c[0] as { text: string }).text)).toEqual([HDFC_UPI_ACCOUNT_EMAIL, HDFC_UPI_RUPAY_EMAIL])
+    expect(opLog).toHaveLength(2)
+    const payloads = opLog.map(o => JSON.parse(String(o.payload)) as { amount: number; direction: string; source: string; raw_input: string })
+    expect(payloads.map(p => [p.amount, p.direction, p.source])).toEqual([[3500, 'out', 'email'], [16500, 'out', 'email']])
+    expect(payloads[1].raw_input).toBe(HDFC_UPI_RUPAY_EMAIL)
   })
 
   it("falls back to 'sms' for an unknown source (whitelist)", async () => {

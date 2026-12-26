@@ -6,6 +6,7 @@ import { getSession } from '@/lib/auth'
 import { createDb } from '@/lib/db'
 import { SUPPORTED_CURRENCIES } from '@/lib/op-schemas/money'
 import { isValidTimeZone } from '@/lib/iana-timezones'
+import { isDemoMode } from '@/lib/demo'
 
 export const dynamic = 'force-dynamic'
 
@@ -73,6 +74,10 @@ export async function PUT(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
 
   const { env } = getCloudflareContext()
+  // The public demo has one shared user, so a stored change would reach every
+  // visitor. Nothing is written; the visitor's own device keeps the change
+  // (src/hooks/use-user-prefs.ts, "saved: device"). The 4-hourly reset restores the rest.
+  if (isDemoMode(env as { DEMO_MODE?: string })) return NextResponse.json({ saved: 'device' })
   const db = createDb((env as { DB: D1Database }).DB)
 
   const fxClean = parsed.data.fx_overrides

@@ -6,7 +6,17 @@ import { createDb } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: Request) {
+/**
+ * Hands the service worker its unread notifications and marks them read, so it is
+ * a POST: a GET that changes state could be fired by any other site with the
+ * owner's cookies (an <img> or a link), marking notifications read unseen. POSTs
+ * to /api get the middleware's cross-site write check (src/lib/request-origin.ts).
+ */
+export function GET() {
+  return NextResponse.json({ error: 'method_not_allowed' }, { status: 405, headers: { allow: 'POST' } })
+}
+
+export async function POST(req: Request) {
   const session = await getSession(req)
   if (!session?.user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
 

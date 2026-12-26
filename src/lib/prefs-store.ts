@@ -14,6 +14,12 @@ export type StoredPrefs = {
 }
 
 export const PREFS_KEY = 'pulse.userPrefs'
+/**
+ * Set when the server answered a save with "saved: device" (the public demo, where
+ * settings aren't stored for the shared user): from then on this device's own copy
+ * wins over the server's. Starts with "pulse", so sign-out removes it too.
+ */
+export const PREFS_DEVICE_ONLY_KEY = 'pulse.userPrefsDeviceOnly'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -47,6 +53,14 @@ export function parseStoredPrefs(raw: string | null): StoredPrefs | null {
 
 export function readStoredPrefs(store: Store | null = storage()): StoredPrefs | null {
   try { return parseStoredPrefs(store?.getItem(PREFS_KEY) ?? null) } catch { return null }
+}
+
+export function prefsAreDeviceOnly(store: Store | null = storage()): boolean {
+  try { return store?.getItem(PREFS_DEVICE_ONLY_KEY) === '1' } catch { return false }
+}
+
+export function markPrefsDeviceOnly(store: Store | null = storage()): void {
+  try { store?.setItem(PREFS_DEVICE_ONLY_KEY, '1') } catch { /* blocked: the change lasts until reload */ }
 }
 
 export function writeStoredPrefs(prefs: StoredPrefs, store: Store | null = storage()): void {

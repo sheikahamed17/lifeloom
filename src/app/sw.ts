@@ -67,8 +67,9 @@ self.addEventListener('push', (event: PushEvent) => {
   event.waitUntil(
     (async () => {
       try {
+        // POST: fetching marks them read, so it isn't a GET (api/push/pending/route.ts).
         const res = await fetch('/api/push/pending', {
-          method: 'GET',
+          method: 'POST',
           credentials: 'include',
         })
         if (!res.ok) throw new Error(`push/pending ${res.status}`)

@@ -64,20 +64,25 @@ export async function generateOp(input: {
   }
 }
 
-/** Apply `op` to the local store. True when it was new here; false when this device already had it. */
-export async function applyLocalOp(op: Op): Promise<boolean> {
+/**
+ * Apply `op` to the local store. True when it was new here; false when this device
+ * already had it. A new op goes into the outbox to be sent, unless it came from
+ * the server (`fromServer`), which already has it.
+ */
+export async function applyLocalOp(op: Op, opts: { fromServer?: boolean } = {}): Promise<boolean> {
   if (await db.op_log.get(op.id)) return false   // fast path: already applied
 
   let added = false
   await db.transaction(
     'rw',
-    [db.op_log, db.widgets, db.money_entries, db.recurring_rules, db.categories, db.tasks, db.insights, db.learning_entries, db.note_entries, db.budgets, db.accounts, db.goals, db.transfers, db.habits, db.habit_logs, db.journal_entries, db.projects, db.people, db.expense_shares],
+    [db.op_log, db.outbox, db.widgets, db.money_entries, db.recurring_rules, db.categories, db.tasks, db.insights, db.learning_entries, db.note_entries, db.budgets, db.accounts, db.goals, db.transfers, db.habits, db.habit_logs, db.journal_entries, db.projects, db.people, db.expense_shares],
     async () => {
       // Re-check INSIDE the rw transaction: two syncs can receive the same server
       // op at once, and Dexie serialises rw transactions on op_log, so only the
       // first applies it (the check above alone raced into a ConstraintError).
       if (await db.op_log.get(op.id)) return
       await db.op_log.add(op)
+      if (!opts.fromServer) await db.outbox.put({ id: op.id, hlc: op.hlc })
       added = true
 
       switch (op.entity_kind) {
@@ -212,23 +217,27 @@ async function mergePulledClock(ops: Op[]) {
   })
 }
 
-export async function getPendingOps(): Promise<Op[]> {
-  // For Phase 0, "pending" = every op generated since last server ack
-  const synced = (await db.sync_meta.get('synced_op_ids'))?.value ?? ''
-  const syncedSet = new Set(synced.split(',').filter(Boolean))
-  // HLC order, so the server (and any device) sees a create before its update.
-  const all = await db.op_log.orderBy('hlc').toArray()
-  return all.filter(o => !syncedSet.has(o.id))
+/** How many ops this device still has to send. */
+export async function countPendingOps(): Promise<number> {
+  return db.outbox.count()
+}
+
+/**
+ * Ops made here that the server hasn't acknowledged, oldest first (HLC order, so
+ * the server and every device see a create before its update), at most `limit`.
+ * Reads only the outbox, never the whole op log.
+ */
+export async function getPendingOps(limit = Infinity): Promise<Op[]> {
+  const rows = await (Number.isFinite(limit) ? db.outbox.orderBy('hlc').limit(limit) : db.outbox.orderBy('hlc')).toArray()
+  const ops = await db.op_log.bulkGet(rows.map(r => r.id))
+  // An outbox entry whose op is gone (the log was cleared) has nothing to send.
+  const missing = rows.filter((_, i) => !ops[i]).map(r => r.id)
+  if (missing.length) await db.outbox.bulkDelete(missing)
+  return ops.filter((o): o is Op => !!o)
 }
 
 async function markSynced(opIds: string[]) {
-  // Read-modify-write in one transaction so two concurrent syncs can't drop each other's acks.
-  await db.transaction('rw', db.sync_meta, async () => {
-    const existing = (await db.sync_meta.get('synced_op_ids'))?.value ?? ''
-    const combined = new Set(existing.split(',').filter(Boolean))
-    for (const id of opIds) combined.add(id)
-    await db.sync_meta.put({ key: 'synced_op_ids', value: [...combined].join(',') })
-  })
+  if (opIds.length) await db.outbox.bulkDelete(opIds)
 }
 
 /**
@@ -293,8 +302,9 @@ export async function pushPullOnce(input: { userId: string }): Promise<{ applied
 
 async function pushPullRound(_input: { userId: string }): Promise<{ applied: number; received: number; more: boolean }> {
   const deviceId = await getDeviceId()
-  const allPending = await getPendingOps()
-  const pending = allPending.slice(0, SYNC_BATCH)
+  // One more than a batch: enough to know whether another round is needed.
+  const nextOps = await getPendingOps(SYNC_BATCH + 1)
+  const pending = nextOps.slice(0, SYNC_BATCH)
   const lastSyncedHlc = await readLastSyncedHlc()
   const pullCursor = await readPullCursor()
 
@@ -332,7 +342,7 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
   let received = 0
   for (const op of body.new_ops_from_server) {
     try {
-      if (await applyLocalOp(op)) received++
+      if (await applyLocalOp(op, { fromServer: true })) received++
     } catch (err) {
       skipped.push({ id: op.id, reason: `could not apply: ${(err as Error)?.message ?? String(err)}` })
     }
@@ -340,8 +350,8 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
   if (skipped.length) await recordRejected(skipped, 'skipped_ops')
   await mergePulledClock(body.new_ops_from_server)
 
-  // Ops pulled from the server are already there: mark them synced so they are
-  // never pushed back (that used to queue a whole bootstrap ahead of new edits).
+  // Acknowledged ops leave the outbox. Pulled ops never entered it (fromServer
+  // above); removing them too covers one this device had also queued itself.
   await markSynced([...body.applied_ack, ...body.new_ops_from_server.map(o => o.id)])
   if (body.rejected?.length) await recordRejected(body.rejected)
   await writeLastSyncedHlc(body.server_hlc)
@@ -349,6 +359,6 @@ async function pushPullRound(_input: { userId: string }): Promise<{ applied: num
 
   // Another round only if this one made progress and more is waiting: more to
   // push, or a full page pulled with more behind it.
-  const more = (allPending.length > pending.length && body.applied_ack.length > 0) || body.more_to_pull === true
+  const more = (nextOps.length > pending.length && body.applied_ack.length > 0) || body.more_to_pull === true
   return { applied: body.applied_ack.length, received, more }
 }

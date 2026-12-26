@@ -26,8 +26,8 @@ export function buildSmsAgentSystemPrompt(defaultCurrency: string): string {
     '"Sent Rs.500 From HDFC Bank A/C x1234 To AMAZON On 03-08 UPI Ref 401234567890" -> {"is_transaction":true,"amount":50000,"currency":"INR","direction":"out","merchant":"AMAZON"}',
     '"Rs.2,000.00 credited to your A/C XX1234 by salary" -> {"is_transaction":true,"amount":200000,"currency":"INR","direction":"in","merchant":null}',
     '"Rs.3,000.00 credited to your A/c XX4821 by UPI from ARUN KUMAR S. UPI Ref 402345678901" -> {"is_transaction":true,"amount":300000,"currency":"INR","direction":"in","merchant":"ARUN KUMAR S"}',
-    '"Rs.35.00 is debited from your account ending 1234 towards VPA *********0000@okaxis (EXAMPLE TEA STALL) on 26-12-26." -> {"is_transaction":true,"amount":3500,"currency":"INR","direction":"out","merchant":"EXAMPLE TEA STALL"}',
-    '"We\'re sharing this alert to help you quickly check a recent UPI transaction made using your RuPay Credit Card. Transaction Details: Rs.165.00 has been debited from your RuPay Credit Card (ending 9999) Paid to *************0000@okbizaxis" -> {"is_transaction":true,"amount":16500,"currency":"INR","direction":"out","merchant":null}',
+    '"Rs.42.00 is debited from your account ending 1234 towards VPA *********0000@okaxis (EXAMPLE TEA STALL) on 02-01-27." -> {"is_transaction":true,"amount":4200,"currency":"INR","direction":"out","merchant":"EXAMPLE TEA STALL"}',
+    '"We\'re sharing this alert to help you quickly check a recent UPI transaction made using your RuPay Credit Card. Transaction Details: Rs.120.00 has been debited from your RuPay Credit Card (ending 9999) Paid to *************0000@okbizaxis" -> {"is_transaction":true,"amount":12000,"currency":"INR","direction":"out","merchant":null}',
     '"Your OTP for the transaction is 123456. Do not share it." -> {"is_transaction":false}',
   ].join('\n')
 }

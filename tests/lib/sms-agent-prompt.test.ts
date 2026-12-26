@@ -23,12 +23,12 @@ describe('HDFC UPI email alerts (the only alert for UPI payments of Rs 500 or le
 
   it('shows a worked example of the savings-account UPI debit email', () => {
     expect(p).toMatch(/is debited from your account ending \d+ towards VPA/)
-    expect(p).toContain('"amount":3500')
+    expect(p).toContain('"amount":4200')
   })
 
   it('shows a worked example of the RuPay credit card UPI debit email', () => {
     expect(p).toMatch(/RuPay Credit Card/)
-    expect(p).toContain('"amount":16500')
+    expect(p).toContain('"amount":12000')
   })
 
   it('says a "check this transaction" safety note does not make a debit a non-transaction', () => {

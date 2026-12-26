@@ -27,7 +27,7 @@ describe('parseSms on HDFC UPI email alerts', () => {
   }
 
   it('rejects a model answer with a fractional amount instead of storing it', async () => {
-    create.mockResolvedValue(reply({ is_transaction: true, amount: 35.5, currency: 'INR', direction: 'out' }))
+    create.mockResolvedValue(reply({ is_transaction: true, amount: 42.5, currency: 'INR', direction: 'out' }))
     await expect(parseSms({ client, text: SMS_CASES[0].text, defaultCurrency: 'INR' })).rejects.toThrow(/invalid response/)
   })
 })

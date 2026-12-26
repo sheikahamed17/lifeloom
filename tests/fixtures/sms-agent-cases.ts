@@ -16,12 +16,12 @@ export type SmsCase = { id: string; text: string; expect: SmsAgentResponse }
 
 /** HDFC savings account UPI debit email ("You have done a UPI txn. Check details!"). */
 export const HDFC_UPI_ACCOUNT_EMAIL = [
-  ' HDFC BANK',
+  'HDFC BANK',
   '',
   '| |',
   '| |',
   '',
-  "| Dear Customer, Greetings from HDFC Bank! Rs.35.00 is debited from your account ending 1234 towards VPA *********0000@okaxis (EXAMPLE TEA STALL) on 26-12-26. UPI transaction reference no.: 600000000001. If you did not authorize this transaction, please report it immediately. We're here to support you in every step of the way. Warm regards, HDFC Bank |",
+  "| Dear Customer, Greetings from HDFC Bank! Rs.42.00 is debited from your account ending 1234 towards VPA *********0000@okaxis (EXAMPLE TEA STALL) on 02-01-27. UPI transaction reference no.: 600000000001. If you did not authorize this transaction, please report it immediately. We're here to support you in every step of the way. Warm regards, HDFC Bank |",
   '| |',
   '| For more details on Service charges and Fees, [* click here.*](https://example.com/fees) |',
   '| © HDFC Bank |',
@@ -29,12 +29,12 @@ export const HDFC_UPI_ACCOUNT_EMAIL = [
 
 /** HDFC RuPay credit card UPI debit email (same subject, table-heavy body). */
 export const HDFC_UPI_RUPAY_EMAIL = [
-  ' HDFC BANK',
+  'HDFC BANK',
   '',
   '| |',
   '| |',
   '',
-  '| Dear *Customer*, Greetings from *HDFC Bank!* We\'re sharing this alert to help you quickly check a recent *UPI transaction* made using your *RuPay Credit Card.* *Transaction Details: Rs.165.00* has been *debited* from your *RuPay Credit Card (ending 9999)* Paid to *************0000@okbizaxis* Date: *25-12-26 UPI Transaction Reference Number: 600000000002 Important Note:* If *you made this transaction,* no action is needed. If *you did not make this transaction,* please act *immediately.* Warm Regards, *HDFC Bank* |',
+  '| Dear *Customer*, Greetings from *HDFC Bank!* We\'re sharing this alert to help you quickly check a recent *UPI transaction* made using your *RuPay Credit Card.* *Transaction Details: Rs.120.00* has been *debited* from your *RuPay Credit Card (ending 9999)* Paid to *************0000@okbizaxis* Date: *03-01-27 UPI Transaction Reference Number: 600000000002 Important Note:* If *you made this transaction,* no action is needed. If *you did not make this transaction,* please act *immediately.* Warm Regards, *HDFC Bank* |',
   '| |',
   '| © HDFC Bank |',
 ].join('\n')
@@ -43,11 +43,11 @@ export const SMS_CASES: SmsCase[] = [
   {
     id: 'hdfc-upi-account-email-small',
     text: HDFC_UPI_ACCOUNT_EMAIL,
-    expect: { is_transaction: true, amount: 3500, currency: 'INR', direction: 'out' },
+    expect: { is_transaction: true, amount: 4200, currency: 'INR', direction: 'out' },
   },
   {
     id: 'hdfc-upi-rupay-email-small',
     text: HDFC_UPI_RUPAY_EMAIL,
-    expect: { is_transaction: true, amount: 16500, currency: 'INR', direction: 'out' },
+    expect: { is_transaction: true, amount: 12000, currency: 'INR', direction: 'out' },
   },
 ]

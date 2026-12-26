@@ -203,8 +203,8 @@ describe('POST /api/ingest/sms', () => {
   // forwarded by the Apps Script is then the only alert for them.
   it('records a small HDFC UPI debit from its email alert, account and RuPay card alike', async () => {
     parseSmsMock
-      .mockResolvedValueOnce({ is_transaction: true, amount: 3500, currency: 'INR', direction: 'out', merchant: 'EXAMPLE TEA STALL' })
-      .mockResolvedValueOnce({ is_transaction: true, amount: 16500, currency: 'INR', direction: 'out', merchant: null })
+      .mockResolvedValueOnce({ is_transaction: true, amount: 4200, currency: 'INR', direction: 'out', merchant: 'EXAMPLE TEA STALL' })
+      .mockResolvedValueOnce({ is_transaction: true, amount: 12000, currency: 'INR', direction: 'out', merchant: null })
     for (const text of [HDFC_UPI_ACCOUNT_EMAIL, HDFC_UPI_RUPAY_EMAIL]) {
       const res = await POST(reqS(goodToken, text, 'email'))
       expect(res.status).toBe(200)
@@ -213,7 +213,7 @@ describe('POST /api/ingest/sms', () => {
     expect(parseSmsMock.mock.calls.map(c => (c[0] as { text: string }).text)).toEqual([HDFC_UPI_ACCOUNT_EMAIL, HDFC_UPI_RUPAY_EMAIL])
     expect(opLog).toHaveLength(2)
     const payloads = opLog.map(o => JSON.parse(String(o.payload)) as { amount: number; direction: string; source: string; raw_input: string })
-    expect(payloads.map(p => [p.amount, p.direction, p.source])).toEqual([[3500, 'out', 'email'], [16500, 'out', 'email']])
+    expect(payloads.map(p => [p.amount, p.direction, p.source])).toEqual([[4200, 'out', 'email'], [12000, 'out', 'email']])
     expect(payloads[1].raw_input).toBe(HDFC_UPI_RUPAY_EMAIL)
   })
 

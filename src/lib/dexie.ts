@@ -326,8 +326,16 @@ export type JournalRow = {
   updated_at: string
 }
 
+/**
+ * An op made on this device that the server hasn't acknowledged yet. Ops pulled
+ * from the server never enter it. Replaces the `synced_op_ids` list in sync_meta,
+ * which held every op id ever sent and was rewritten whole on every sync round.
+ */
+export type OutboxRow = { id: string; hlc: string }
+
 export class PulseDb extends Dexie {
   op_log!: EntityTable<Op, 'id'>
+  outbox!: EntityTable<OutboxRow, 'id'>
   widgets!: EntityTable<WidgetRow, 'id'>
   sync_meta!: EntityTable<SyncMeta, 'key'>
   voice_queue!: EntityTable<VoiceQueueItem, 'id'>
@@ -416,7 +424,24 @@ export class PulseDb extends Dexie {
       const ops = await tx.table('op_log').where('entity_kind').anyOf('person', 'expense_share').toArray() as Op[]
       await replayOpsInto(tx, ops)
     })
+    this.version(16).stores({
+      outbox: 'id, hlc',
+    }).upgrade(moveSyncedListToOutbox)
   }
+}
+
+/**
+ * Dexie v16 upgrade: move "what still has to be sent" from the synced_op_ids list
+ * (everything already sent) to the outbox (only what hasn't been). Every op not
+ * on the list goes in, then the list is dropped. One pass, once.
+ */
+export async function moveSyncedListToOutbox(tx: Transaction) {
+  const meta = await tx.table('sync_meta').get('synced_op_ids') as { value?: string } | undefined
+  const synced = new Set((meta?.value ?? '').split(',').filter(Boolean))
+  const pending: OutboxRow[] = []
+  await tx.table('op_log').each((op: Op) => { if (!synced.has(op.id)) pending.push({ id: op.id, hlc: op.hlc }) })
+  if (pending.length) await tx.table('outbox').bulkPut(pending)
+  await tx.table('sync_meta').delete('synced_op_ids')
 }
 
 export const db = new PulseDb()
@@ -445,6 +470,7 @@ const REPLAY_TABLES: Partial<Record<Op['entity_kind'], string>> = {
 
 export async function resetDb() {
   await db.op_log.clear()
+  await db.outbox.clear()
   await db.widgets.clear()
   await db.sync_meta.clear()
   await db.voice_queue.clear()

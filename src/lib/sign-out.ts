@@ -1,5 +1,5 @@
 import { db } from '@/lib/dexie'
-import { getPendingOps, pushPullOnce } from '@/lib/sync-client'
+import { countPendingOps, pushPullOnce } from '@/lib/sync-client'
 import { isPrivateCache } from '@/lib/sw-routes'
 
 // Signing out removes what this browser holds for the owner. Local-first means
@@ -15,7 +15,7 @@ export async function unsyncedChangesBeforeSignOut(userId: string | null): Promi
   if (userId) {
     try { await pushPullOnce({ userId }) } catch { /* offline: the count below says what's at stake */ }
   }
-  return (await getPendingOps()).length
+  return countPendingOps()
 }
 
 type Storage = Pick<globalThis.Storage, 'length' | 'key' | 'removeItem'>

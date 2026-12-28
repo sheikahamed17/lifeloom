@@ -94,7 +94,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261217.1",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@resvg/resvg-js": "^2.6.2",
     "@serwist/next": "^9.6.0",
     "@serwist/turbopack": "^9.6.0",
@@ -108,15 +108,15 @@
     "eslint-config-next": "16.5.3",
     "fake-indexeddb": "^6.2.9",
     "fast-check": "^4.11.0",
-    "glob": "^15.0.9",
+    "glob": "^15.0.11",
     "prettier": "^3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "serwist": "^9.6.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.16",
     "typescript": "^5",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vitest": "^4.1.12",
-    "wrangler": "^4.176.1"
+    "wrangler": "^4.177.0"
   }
 }
